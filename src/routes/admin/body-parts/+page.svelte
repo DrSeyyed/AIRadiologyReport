@@ -6,6 +6,12 @@
 	let bulkBusy = $state('');
 	let reviewing = $state(true);
 	const bulk = $derived(reviewing ? form?.bulk : null);
+	function editableRows(value) {
+		const rows = $state(value?.rows.map((row, index) => ({ ...row, reviewId: index, include: row.include ?? (row.existing_id === null && row.duplicate_of === null) })) ?? []);
+		return rows;
+	}
+	let reviewRows = $derived(editableRows(form?.bulk));
+	const selectedCount = $derived(reviewRows.filter((row) => row.include).length);
 	const selected = $derived(form?.values?.id !== undefined ? form.values : data.selected);
 	function enhanceBulk(action) {
 		return () => {
@@ -59,26 +65,31 @@
 	</div>
 	<div class="min-w-0 space-y-4 rounded-box border border-base-300 bg-base-100 p-4">
 		<h2 class="section-title">Add body parts from a list</h2>
-		<p class="text-sm">Enter one examination per line, including contrast type when relevant. AI prepares English names and codes. Review the list before confirming; existing entries are shown and will not be added again.</p>
+		<p class="text-sm">Enter one examination per line. For contrast-capable examinations, AI prepares without contrast, with contrast, and with and without contrast variants. An explicit contrast choice is kept as requested; other examinations stay unchanged.</p>
 		{#if bulk}
-			<p role="status">{bulk.newCount} new body part(s) to add. Nothing is saved until confirmation.</p>
+			<p role="status">{selectedCount} row(s) selected. Nothing is saved until confirmation.</p>
+			<p class="text-sm">Edit codes and names, select the rows to add, or remove rows from this review. Existing matches are rechecked at confirmation and never overwritten. Remove does not delete an existing catalog entry.</p>
+			<form method="POST" action="?/confirm" use:enhance={enhanceBulk('confirm')}>
+			<input type="hidden" name="bulkText" value={form.bulkText} />
+			<input type="hidden" name="proposal" value={JSON.stringify({ ...bulk, rows: reviewRows })} />
 			<div class="min-w-0 overflow-x-auto">
 				<table class="table table-sm">
 					<caption class="sr-only">Review AI-prepared body parts</caption>
-					<thead><tr><th scope="col">Input</th><th scope="col">Code</th><th scope="col">Name</th><th scope="col">Action</th></tr></thead>
-					<tbody>{#each bulk.rows as row (row.line)}
+					<thead><tr><th scope="col">Add</th><th scope="col">Input</th><th scope="col">Code</th><th scope="col">Name</th><th scope="col">Preview match</th><th scope="col">Action</th></tr></thead>
+					<tbody>{#each reviewRows as row, index (row.reviewId)}
 						<tr>
-							<td class="break-words">{row.source}</td><td class="break-words">{row.code}</td><td class="break-words">{row.name}</td>
-							<td>{row.existing_id !== null ? 'Already exists — skip' : row.duplicate_of !== null ? `Repeated line ${row.duplicate_of} — skip` : 'New — add on confirmation'}</td>
+							<td><input type="checkbox" class="checkbox checkbox-sm" name={`include_${index}`} aria-label={`Add review row ${index + 1}`} bind:checked={row.include} disabled={busy || Boolean(bulkBusy)} /></td>
+							<td class="break-words">{row.source}</td>
+							<td><input class="input input-bordered input-sm min-w-32" name={`code_${index}`} aria-label={`Code for review row ${index + 1}`} maxlength="64" required={row.include} bind:value={row.code} readonly={busy || Boolean(bulkBusy)} /></td>
+							<td><input class="input input-bordered input-sm min-w-64" name={`name_${index}`} aria-label={`Name for review row ${index + 1}`} maxlength="200" required={row.include} bind:value={row.name} readonly={busy || Boolean(bulkBusy)} /></td>
+							<td>{row.existing_id !== null ? 'Already exists — rechecked on confirmation' : row.duplicate_of !== null ? `Repeated row ${row.duplicate_of} — rechecked on confirmation` : 'New — add on confirmation'}</td>
+							<td><button class="btn btn-sm btn-outline" type="button" aria-label={`Remove review row ${index + 1}`} disabled={busy || Boolean(bulkBusy)} onclick={() => { reviewRows = reviewRows.filter((entry) => entry.reviewId !== row.reviewId); }}>Remove</button></td>
 						</tr>
 					{/each}</tbody>
 				</table>
 			</div>
-			<form method="POST" action="?/confirm" use:enhance={enhanceBulk('confirm')}>
-				<input type="hidden" name="bulkText" value={form.bulkText} />
-				<input type="hidden" name="proposal" value={JSON.stringify(bulk)} />
 				<div class="flex flex-wrap gap-2">
-					<button class="btn btn-primary" type="submit" disabled={busy || Boolean(bulkBusy) || !bulk.newCount}>{bulkBusy === 'confirm' ? 'Adding body parts…' : 'Confirm & add new body parts'}</button>
+					<button class="btn btn-primary" type="submit" disabled={busy || Boolean(bulkBusy) || !selectedCount}>{bulkBusy === 'confirm' ? 'Adding body parts…' : 'Confirm & add selected body parts'}</button>
 					<button class="btn btn-outline" type="button" disabled={busy || Boolean(bulkBusy)} onclick={() => { reviewing = false; }}>Revise list</button>
 				</div>
 			</form>

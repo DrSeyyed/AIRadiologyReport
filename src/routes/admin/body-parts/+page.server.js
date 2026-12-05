@@ -60,12 +60,18 @@ export const actions = {
 		let proposal;
 		try { proposal = JSON.parse(form.get('proposal')); }
 		catch { return fail(400, { error: 'Invalid body-part preview. Prepare the list again.', bulkText }); }
+		if (Array.isArray(proposal?.rows) && proposal.rows.length <= 300) {
+			proposal.rows = proposal.rows.map((row, index) => ({
+				...row, include: form.has(`include_${index}`),
+				code: form.get(`code_${index}`), name: form.get(`name_${index}`)
+			}));
+		}
 		try {
 			const { added, skipped } = confirmBodyParts(getDb(), bulkText, proposal);
 			return { success: true, message: `${added} body part(s) added; ${skipped} existing or repeated entry/entries skipped.` };
 		} catch (caught) {
 			if (!caught.status) throw caught;
-			return fail(caught.status, { error: caught.message, bulkText });
+			return fail(caught.status, { error: caught.message, bulkText, ...(Array.isArray(proposal?.rows) && proposal.rows.length <= 300 ? { bulk: proposal } : {}) });
 		}
 	}
 };
