@@ -2,7 +2,7 @@
 	import { untrack } from 'svelte';
 	import SearchableSelect from '$lib/components/SearchableSelect.svelte';
 	let { context, modalities, examTypes, onSaved, onClose } = $props();
-	let proposal = $state(untrack(() => structuredClone(context.proposal)));
+	let proposal = $state(untrack(() => $state.snapshot(context.proposal)));
 	let modality = $state(untrack(() => String(context.proposal.modality_id ?? '')));
 	let busy = $state(false);
 	let error = $state('');

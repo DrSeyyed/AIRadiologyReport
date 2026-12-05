@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
-import { compile } from 'svelte/compiler';
+import { compile, compileModule } from 'svelte/compiler';
 import { render } from 'svelte/server';
 
 const moduleUrl = (source) => `data:text/javascript;base64,${Buffer.from(source).toString('base64')}`;
@@ -62,4 +62,23 @@ test('review form renders ordered existing/new body parts without creating catal
 	assert.match(body, /Brain \(BRAIN\)/);
 	assert.match(body, /value="SPINE"/);
 	assert.doesNotMatch(body, /Resident signature|Typist signature/);
+});
+
+test('review opens with the reactive proposal passed by the worklist after extraction or manual review', async () => {
+	const state = compileModule('export function reactive(value) { let state = $state(value); return state; }', {
+		filename: 'review-state.svelte.js', generate: 'client'
+	}).js.code.replace(/from (['"])([^'"]+)\1/g, (_statement, _quote, specifier) => `from ${JSON.stringify(import.meta.resolve(specifier))}`);
+	const { reactive } = await import(moduleUrl(state));
+	const context = reactive({ studyId: 8, snapshot: 'test-snapshot', proposal: {
+		patient_fullname: 'Synthetic Patient', patient_code: '', patient_gender: 'unknown', patient_age: null,
+		patient_age_unit: 'Y', description: '', modality_id: 1,
+		examinations: [{ exam_type_id: 1, exam_details: 'Left' }]
+	} });
+	const body = await markup('routes/free-reports/DetailsReview.svelte', {
+		context, modalities: [{ id: 1, code: 'MR', name: 'MRI' }],
+		examTypes: [{ id: 1, code: 'BRAIN', name: 'Brain' }], onSaved() {}, onClose() {}
+	});
+	assert.match(body, /role="dialog"/);
+	assert.match(body, /value="Synthetic Patient"/);
+	assert.match(body, /value="Left"/);
 });
