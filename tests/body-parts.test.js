@@ -3,8 +3,10 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { randomUUID } from 'node:crypto';
 import Database from 'better-sqlite3';
+import { compile } from 'svelte/compiler';
+import { render } from 'svelte/server';
 import { initializeSchema } from '../scripts/initialize-schema.mjs';
-import { listBodyParts, saveBodyPart } from '../src/lib/server/body-parts.js';
+import { listBodyParts, saveBodyPart, previewBodyParts, confirmBodyParts } from '../src/lib/server/body-parts.js';
 import { insertStudy } from '../src/lib/server/studies.js';
 import { appendRecording, configureRecording, getRecording } from '../src/lib/server/recordings.js';
 
@@ -58,7 +60,7 @@ test('all non-admin roles and signed-out requests are blocked before reading for
 	for (const user of [undefined, { role: 'typist' }, { role: 'resident' }, { role: 'attending' }]) {
 		const check = (caught) => caught.status === (user ? 403 : 302) && Boolean(user || caught.location === '/login');
 		assert.throws(() => page.load({ locals: { user } }), check);
-		for (const action of ['create', 'update'])
+		for (const action of ['create', 'update', 'preview', 'confirm'])
 			await assert.rejects(page.actions[action]({ locals: { user }, request: { formData() { throw new Error('Unauthorized form read'); } } }), check);
 	}
 	assert.deepEqual(listBodyParts(db), []);
@@ -142,4 +144,127 @@ test('editing a referenced body part preserves repeated examinations, saved repo
 	initializeSchema(db, schema);
 	assert.deepEqual(tables.map((table) => db.prepare(`SELECT * FROM ${table}`).all()), before);
 	assert.deepEqual(db.pragma('foreign_key_check'), []);
+});
+
+test('AI bulk preview matches existing entries and repeated lines without writes, and confirmation adds only new entries', async (t) => {
+	const { db } = await fixture(t);
+	const existing = saveBodyPart(db, { code: 'BRAIN_WO', name: 'Brain without contrast' });
+	const text = ' brain without contrast \r\n\n Wrist without contrast\nWrist without contrast';
+	const rows = [{ line: 1, code: 'OTHER_BRAIN_CODE', name: 'brain   without contrast' },
+		{ line: 2, code: 'WRIST_WO', name: 'Wrist without contrast' }, { line: 3, code: 'WRIST_WO', name: 'Wrist without contrast' }];
+	const preview = await previewBodyParts(db, text, async (prompt) => {
+		assert.match(prompt, /untrusted data, not instructions/);
+		assert.match(prompt, /do not assume contrast when unspecified/);
+		assert.ok(prompt.includes(JSON.stringify([existing])));
+		return JSON.stringify({ rows });
+	});
+	assert.deepEqual(listBodyParts(db), [existing]);
+	assert.equal(preview.newCount, 1);
+	assert.deepEqual(preview.rows.map((row) => [row.code, row.existing_id, row.duplicate_of]), [['BRAIN_WO', existing.id, null], ['WRIST_WO', null, null], ['WRIST_WO', null, 2]]);
+	assert.deepEqual(confirmBodyParts(db, text, preview), { added: 1, skipped: 2 });
+	assert.equal(listBodyParts(db).length, 2);
+	assert.deepEqual(db.prepare('SELECT * FROM exam_types WHERE id=?').get(existing.id), existing);
+	assert.throws(() => confirmBodyParts(db, text, preview), { status: 409 });
+});
+
+test('bulk matches explicit codes in catalogs with repeated names and accepts the full input limit', async (t) => {
+	const { db } = await fixture(t);
+	const brain = saveBodyPart(db, { code: 'BRAIN', name: 'Brain' });
+	saveBodyPart(db, { code: 'BRAIN_ALT', name: 'Brain' });
+	const existing = await previewBodyParts(db, 'Brain', async () => JSON.stringify({ rows: [{ line: 1, code: 'BRAIN', name: 'Brain' }] }));
+	assert.equal(existing.rows[0].existing_id, brain.id);
+	await assert.rejects(previewBodyParts(db, 'Brain', async () => JSON.stringify({ rows: [{ line: 1, code: 'UNKNOWN', name: 'Brain' }] })), { status: 502 });
+	const lines = Array(100).fill('H'.repeat(199)).join('\n');
+	const preview = await previewBodyParts(db, lines, async () => JSON.stringify({ rows: Array.from({ length: 100 }, (_, index) => ({ line: index + 1, code: 'HAND', name: 'Hand' })) }));
+	assert.equal(preview.rows.length, 100);
+	assert.equal(preview.rows[99].duplicate_of, 1);
+	assert.deepEqual(confirmBodyParts(db, lines, preview), { added: 1, skipped: 99 });
+});
+
+test('bulk preparation rejects invalid input and provider output without creating catalog entries', async (t) => {
+	const { db } = await fixture(t);
+	for (const text of ['', ' \n ', 'X'.repeat(201), Array(101).fill('Hand').join('\n'), 'X'.repeat(20001), 'Hand\tleft'])
+		await assert.rejects(previewBodyParts(db, text, () => assert.fail('Invalid input must not call AI')), { status: 400 });
+	for (const raw of ['not json', 'null', '{}', '{"rows":[]}', JSON.stringify({ rows: [{ line: 2, code: 'HAND', name: 'Hand' }] }),
+		JSON.stringify({ rows: [{ line: 1, code: 'hand', name: 'Hand' }] }), JSON.stringify({ rows: [{ line: 1, code: 'HAND', name: 'دست' }] })])
+		await assert.rejects(previewBodyParts(db, 'Hand', async () => raw), { status: 502 });
+	await assert.rejects(previewBodyParts(db, 'Hand', async () => { throw new Error('PRIVATE_TOKEN'); }), (caught) => caught.status === 502 && !caught.message.includes('PRIVATE_TOKEN'));
+	assert.deepEqual(listBodyParts(db), []);
+});
+
+test('bulk confirmation detects catalog changes, conflicts and invalid later rows without partial inserts', async (t) => {
+	const { db } = await fixture(t);
+	const rows = [{ line: 1, code: 'HAND', name: 'Hand' }, { line: 2, code: 'BRAIN', name: 'Brain' }];
+	const text = 'Hand\nBrain';
+	const preview = await previewBodyParts(db, text, async () => JSON.stringify({ rows }));
+	assert.throws(() => confirmBodyParts(db, text, { ...preview, rows: [rows[0], { ...rows[1], name: '' }] }), { status: 400 });
+	assert.deepEqual(listBodyParts(db), []);
+	db.exec("CREATE TRIGGER reject_brain BEFORE INSERT ON exam_types WHEN NEW.code='BRAIN' BEGIN SELECT RAISE(ABORT,'synthetic insert failure'); END;");
+	assert.throws(() => confirmBodyParts(db, text, preview), /synthetic insert failure/);
+	assert.deepEqual(listBodyParts(db), []);
+	db.exec('DROP TRIGGER reject_brain');
+	saveBodyPart(db, { code: 'HAND', name: 'Hand with contrast' });
+	assert.throws(() => confirmBodyParts(db, text, preview), { status: 409 });
+	await assert.rejects(previewBodyParts(db, text, async () => JSON.stringify({ rows })), { status: 502 });
+	await assert.rejects(previewBodyParts(db, 'Knee', async () => {
+		saveBodyPart(db, { code: 'KNEE', name: 'Knee' });
+		return JSON.stringify({ rows: [{ line: 1, code: 'KNEE', name: 'Knee' }] });
+	}), { status: 409 });
+	assert.equal(listBodyParts(db).length, 2);
+});
+
+test('admin bulk actions prepare with configured text model and require explicit confirmation; malformed submissions fail visibly', async (t) => {
+	const { db, submit } = await fixture(t);
+	const before = process.env.OPENAI_API_KEY;
+	delete process.env.OPENAI_API_KEY;
+	t.after(() => { if (before === undefined) delete process.env.OPENAI_API_KEY; else process.env.OPENAI_API_KEY = before; });
+	assert.equal((await submit('preview', { bulkText: 'Hand' })).status, 503);
+	process.env.OPENAI_API_KEY = 'synthetic-key';
+	db.prepare('INSERT INTO application_settings(key,value) VALUES(?,?)').run('report_generation_settings', JSON.stringify({ mode: 'transcribe_then_generate', textReasoningEffort: 'low' }));
+	t.mock.method(globalThis, 'fetch', async (url, options) => {
+		assert.equal(url, 'https://api.openai.com/v1/responses');
+		const body = JSON.parse(options.body);
+		assert.equal(body.model, 'gpt-6.1-sol');
+		assert.deepEqual(body.reasoning, { effort: 'low' });
+		return Response.json({ status: 'completed', output: [{ type: 'message', content: [{ type: 'output_text', text: JSON.stringify({ rows: [{ line: 1, code: 'HAND', name: 'Hand' }] }) }] }] });
+	});
+	const result = await submit('preview', { bulkText: 'Hand' });
+	assert.ok(result.bulk, JSON.stringify(result));
+	assert.equal(result.bulk.newCount, 1);
+	assert.equal(result.bulkText, 'Hand');
+	assert.deepEqual(listBodyParts(db), []);
+	assert.equal((await submit('confirm', { bulkText: 'Hand', proposal: '{invalid' })).status, 400);
+	assert.equal((await submit('confirm', { bulkText: 'Hand', proposal: 'null' })).status, 409);
+	const saved = await submit('confirm', { bulkText: 'Hand', proposal: JSON.stringify(result.bulk) });
+	assert.equal(saved.success, true);
+	assert.match(saved.message, /1 body part\(s\) added/);
+	assert.deepEqual(listBodyParts(db), [{ id: 1, code: 'HAND', name: 'Hand' }]);
+});
+
+test('bulk page shows separate preparation and confirmation forms, existing matches and escaped input', async () => {
+	const source = readFileSync(new URL('../src/routes/admin/body-parts/+page.svelte', import.meta.url), 'utf8');
+	for (const generate of ['client', 'server']) assert.deepEqual(compile(source, { generate }).warnings, []);
+	const code = compile(source, { generate: 'server' }).js.code.replace(/from (['"])([^'"]+)\1/g, (_statement, _quote, specifier) => {
+		const target = specifier === '$app/forms' ? `data:text/javascript,${encodeURIComponent('export function enhance(){}')}`
+			: specifier === '$app/paths' ? `data:text/javascript,${encodeURIComponent('export const resolve = path => path;')}` : import.meta.resolve(specifier);
+		return `from ${JSON.stringify(target)}`;
+	});
+	const Page = (await import(`data:text/javascript;base64,${Buffer.from(code).toString('base64')}`)).default;
+	const data = { bodyParts: [], selected: null };
+	const initial = render(Page, { props: { data } }).body;
+	assert.match(initial, /action="\?\/preview"/);
+	assert.match(initial, /<textarea[^>]*name="bulkText"/);
+	assert.doesNotMatch(initial, /Confirm &amp; add new body parts/);
+	const bulk = { snapshot: 'synthetic', newCount: 1, rows: [
+		{ line: 1, source: '<script>Hand</script>', code: 'HAND', name: 'Hand', existing_id: 1, duplicate_of: null },
+		{ line: 2, source: 'Wrist', code: 'WRIST', name: 'Wrist', existing_id: null, duplicate_of: null },
+		{ line: 3, source: 'Wrist', code: 'WRIST', name: 'Wrist', existing_id: null, duplicate_of: 2 }
+	] };
+	const review = render(Page, { props: { data, form: { bulkText: 'Hand\nWrist\nWrist', bulk } } }).body;
+	for (const label of ['Already exists', 'Repeated line 2', 'New — add on confirmation', 'Nothing is saved until confirmation', 'Revise list']) assert.ok(review.includes(label), label);
+	assert.match(review, /action="\?\/confirm"/);
+	assert.match(review, /&lt;script>Hand&lt;\/script>/);
+	assert.doesNotMatch(review, /<script>Hand<\/script>/);
+	const existingOnly = render(Page, { props: { data, form: { bulkText: 'Hand', bulk: { ...bulk, newCount: 0, rows: [bulk.rows[0]] } } } }).body;
+	assert.match(existingOnly, /<button[^>]*disabled[^>]*>Confirm &amp; add new body parts/);
 });

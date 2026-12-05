@@ -4,7 +4,7 @@
 	let text = $state('');
 	let error = $state('');
 	let controller;
-	const allowed = $derived(user?.role === 'admin' || (study.is_free_report && user?.role === 'attending'));
+	const allowed = $derived(user?.role === 'admin');
 	const unavailable = $derived(disabled || Boolean(study.disabled) || Boolean(recording.processing) || !(recording.audio_parts?.length || recording.audio_report_path));
 	onDestroy(() => controller?.abort());
 

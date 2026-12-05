@@ -91,6 +91,18 @@ test('only original private messages from approved attendings create studies; ac
 	assert.doesNotMatch(warnings.join(), /PRIVATE_PROVIDER_TOKEN/);
 });
 
+test('creation acknowledgement keeps workflow instructions without AI billing explanation', async (t) => {
+	const { db } = fixture(t);
+	const replies = [];
+	assert.equal(await handleFreeReportMessage(db, voice(), { send: async (...args) => replies.push(args) }), true);
+	assert.equal(replies.length, 1);
+	assert.equal(replies[0][0], 300);
+	assert.equal(replies[0][2], 42);
+	assert.match(replies[0][1], /created\. Audio is queued for download/);
+	assert.match(replies[0][1], /Reply to this voice to append audio; reply with \/delete to remove it\./);
+	assert.doesNotMatch(replies[0][1], /charges|cost|provider/i);
+});
+
 test('private/group message ID collisions cannot attach to ordinary studies; private reply chains append to their own recording', async (t) => {
 	const { db, root, work } = fixture(t);
 	assert.throws(() => queueFreeReportVoice(db, voice(43, 42), 0), { status: 409 });

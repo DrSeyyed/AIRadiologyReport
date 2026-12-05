@@ -40,8 +40,9 @@ function apiKey(t) {
 	t.after(() => { if (before === undefined) delete process.env.OPENAI_API_KEY; else process.env.OPENAI_API_KEY = before; });
 }
 
-test('admin preview uses transcription settings and all audio parts without report generation or persistence', async t => {
+for (const freeReport of [false, true]) test(`admin preview uses transcription settings and all audio parts without report generation or persistence (free report: ${freeReport})`, async t => {
 	const { db, directory, audio, report } = fixture(t); apiKey(t);
+	if (freeReport) db.exec('UPDATE studies SET is_free_report=1');
 	db.prepare('INSERT INTO application_settings(key,value) VALUES(?,?)').run('report_generation_settings', JSON.stringify({ mode: 'direct_audio', provider: 'openai', model: 'gpt-audio-1.5' }));
 	const second = join(directory, 'second.ogg'); writeFileSync(second, 'Second synthetic part');
 	db.prepare('INSERT INTO recording_audio_parts(recording_id,audio_report_path) VALUES(1,?)').run(second);
@@ -95,6 +96,9 @@ test('preview API rejects non-admins before accessing the database and validates
 	for (const [id, recordingId, status] of [['x', '1', 400], ['1', '0', 400], ['999', '1', 404], ['1', '999', 404], ['2', '1', 404]]) {
 		assert.equal((await transcribeOnly({ locals: { user: { role: 'admin' } }, params: { id, recordingId } })).status, status);
 	}
+	db.exec("INSERT INTO users(id,full_name,role) VALUES(3,'Synthetic Owner','attending'); UPDATE studies SET is_free_report=1,free_report_owner_id=3 WHERE id=1");
+	t.mock.method(globalThis, 'fetch', () => assert.fail('Non-admin preview must not call the provider'));
+	assert.equal((await transcribeOnly({ locals: { user: { id: 3, role: 'attending' } }, params: { id: '1', recordingId: '1' } })).status, 403);
 });
 
 test('preview locks concurrent operations but leaves report and signatures intact on failure or lease expiry', async t => {
@@ -169,8 +173,8 @@ test('preview button is admin-only, accessible, and disabled for unavailable aud
 	const compiled = compile(source, { filename: 'TranscriptionPreview.svelte', generate: 'server' }).js.code
 		.replace(/from (['"])([^'"]+)\1/g, (_statement, _quote, specifier) => `from ${JSON.stringify(import.meta.resolve(specifier))}`);
 	const Component = (await import(`data:text/javascript;base64,${Buffer.from(compiled).toString('base64')}`)).default;
-	for (const role of ['admin', 'resident', 'attending', 'typist']) {
-		const { body } = render(Component, { props: { user: { role }, study: {}, recording: { audio_report_path: 'synthetic.ogg' } } });
+	for (const is_free_report of [0, 1]) for (const role of ['admin', 'resident', 'attending', 'typist']) {
+		const { body } = render(Component, { props: { user: { role }, study: { is_free_report }, recording: { audio_report_path: 'synthetic.ogg' } } });
 		assert.equal(body.includes('Transcribe only'), role === 'admin');
 	}
 	for (const props of [{ study: { disabled: 1 }, recording: { audio_report_path: 'synthetic.ogg' } }, { study: {}, recording: {} }, { study: {}, recording: { audio_report_path: 'synthetic.ogg', processing: 1 } }]) {

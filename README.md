@@ -286,6 +286,8 @@ Administrators, attendings and residents can open **Studies → Import studies**
 
 Administrators can open **Admin → Body parts** to add or edit the examination/body-part list. Enter a unique, case-sensitive code (up to 64 characters) and a name (up to 200 characters), including contrast type when relevant. Entries become available in examination selectors immediately after their page is loaded or refreshed. Add a report template for each modality used with a new entry via **Templates**.
 
+For bulk creation, use **Add body parts from a list** and enter one examination per line (up to 100 entries, 200 characters per line). **Prepare list with AI** uses the GPT text-report model and its configured reasoning effort to propose English names and codes; OpenAI must be configured. The review table shows every input, its code/name, existing catalog matches and repeated entries. Nothing is added until **Confirm & add new body parts**. Existing and repeated entries are skipped, never renamed or overwritten. Confirmation saves all new entries together; if the catalog changes while preparing or reviewing, prepare the list again. This does not generate report templates.
+
 Editing retains the entry's ID and updates its labels wherever referenced, including existing recordings and templates. It does not replace imported source descriptions, change examination details/order, modify saved report text, or clear signatures. Use a new entry for a different examination rather than repurposing one already in use. Only administrators can load this management page or submit changes; deletion is not provided. No database migration is needed for this page.
 
 ### Searching modality and examination lists
@@ -430,7 +432,7 @@ Credentials are encrypted with the original server-only **`STORAGE_ENCRYPTION_KE
 
 ### Admin transcription preview
 
-Administrators have a **Transcribe only** button in recording cards and the report modal. It uses **Admin → Transcription settings**, even when report generation is set to direct audio, and displays the transcription of all audio parts in order. The output is a temporary, read-only preview: no report generation, saved transcript, report replacement or signature changes. Saved examination configuration, assignments and templates are not required, and signed reports can be previewed. Disabled studies and recordings already being processed cannot start transcription; local and archived audio use the existing audio-storage retrieval flow.
+Only administrators have a **Transcribe only** button in recording cards and the report modal, including standalone Free reports; its API also rejects non-administrators. It uses **Admin → Transcription settings**, even when report generation is set to direct audio, and displays the transcription of all audio parts in order. The output is a temporary, read-only preview: no report generation, saved transcript, report replacement or signature changes. Saved examination configuration, assignments and templates are not required, and signed reports can be previewed. Disabled studies and recordings already being processed cannot start transcription; local and archived audio use the existing audio-storage retrieval flow.
 
 ### Upgrading existing independent recordings
 

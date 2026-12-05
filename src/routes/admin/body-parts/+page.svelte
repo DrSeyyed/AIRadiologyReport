@@ -3,7 +3,18 @@
 	import { resolve } from '$app/paths';
 	let { data, form } = $props();
 	let busy = $state(false);
+	let bulkBusy = $state('');
+	let reviewing = $state(true);
+	const bulk = $derived(reviewing ? form?.bulk : null);
 	const selected = $derived(form?.values?.id !== undefined ? form.values : data.selected);
+	function enhanceBulk(action) {
+		return () => {
+			bulkBusy = action;
+			return async ({ update }) => {
+				try { await update(); reviewing = true; } finally { bulkBusy = ''; }
+			};
+		};
+	}
 </script>
 
 
@@ -28,7 +39,7 @@
 				try { await update(); } finally { busy = false; }
 			};
 		}}>
-			<fieldset disabled={busy} class="min-w-0 space-y-3">
+			<fieldset disabled={busy || Boolean(bulkBusy)} class="min-w-0 space-y-3">
 				{#if selected}<input type="hidden" name="id" value={selected.id} />{/if}
 				<label class="form-control min-w-0">
 					<span class="label-text">Code</span>
@@ -45,6 +56,45 @@
 				</div>
 			</fieldset>
 		</form>
+	</div>
+	<div class="min-w-0 space-y-4 rounded-box border border-base-300 bg-base-100 p-4">
+		<h2 class="section-title">Add body parts from a list</h2>
+		<p class="text-sm">Enter one examination per line, including contrast type when relevant. AI prepares English names and codes. Review the list before confirming; existing entries are shown and will not be added again.</p>
+		{#if bulk}
+			<p role="status">{bulk.newCount} new body part(s) to add. Nothing is saved until confirmation.</p>
+			<div class="min-w-0 overflow-x-auto">
+				<table class="table table-sm">
+					<caption class="sr-only">Review AI-prepared body parts</caption>
+					<thead><tr><th scope="col">Input</th><th scope="col">Code</th><th scope="col">Name</th><th scope="col">Action</th></tr></thead>
+					<tbody>{#each bulk.rows as row (row.line)}
+						<tr>
+							<td class="break-words">{row.source}</td><td class="break-words">{row.code}</td><td class="break-words">{row.name}</td>
+							<td>{row.existing_id !== null ? 'Already exists — skip' : row.duplicate_of !== null ? `Repeated line ${row.duplicate_of} — skip` : 'New — add on confirmation'}</td>
+						</tr>
+					{/each}</tbody>
+				</table>
+			</div>
+			<form method="POST" action="?/confirm" use:enhance={enhanceBulk('confirm')}>
+				<input type="hidden" name="bulkText" value={form.bulkText} />
+				<input type="hidden" name="proposal" value={JSON.stringify(bulk)} />
+				<div class="flex flex-wrap gap-2">
+					<button class="btn btn-primary" type="submit" disabled={busy || Boolean(bulkBusy) || !bulk.newCount}>{bulkBusy === 'confirm' ? 'Adding body parts…' : 'Confirm & add new body parts'}</button>
+					<button class="btn btn-outline" type="button" disabled={busy || Boolean(bulkBusy)} onclick={() => { reviewing = false; }}>Revise list</button>
+				</div>
+			</form>
+		{:else}
+			<form method="POST" action="?/preview" use:enhance={enhanceBulk('preview')}>
+				<fieldset class="min-w-0 space-y-3" disabled={busy || Boolean(bulkBusy)}>
+					<label class="form-control min-w-0">
+						<span class="label-text">Body parts — one per line</span>
+						<textarea class="textarea textarea-bordered min-h-40 w-full" name="bulkText" required maxlength="20000" value={form?.bulkText ?? ''} placeholder="Wrist without contrast&#10;Brain with and without contrast&#10;Knee"></textarea>
+					</label>
+					<p class="text-sm">Up to 100 entries, 200 characters per line. This does not generate report templates.</p>
+					<button class="btn btn-primary" type="submit">{bulkBusy === 'preview' ? 'Preparing with AI…' : 'Prepare list with AI'}</button>
+					{#if bulkBusy === 'preview'}<p class="text-sm" role="status">Preparing the review list. No body parts are being saved.</p>{/if}
+				</fieldset>
+			</form>
+		{/if}
 	</div>
 	<div class="min-w-0 space-y-4 rounded-box border border-base-300 bg-base-100 p-4">
 	<h2 class="section-title">Existing body parts ({data.bodyParts.length})</h2>

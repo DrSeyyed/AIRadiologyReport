@@ -66,7 +66,7 @@ export async function handleFreeReportMessage(db, message, { send = sendBotMessa
 		} else {
 			const result = queueFreeReportVoice(db, message);
 			if (result.duplicate) return true;
-			text = `Free report #${result.studyId} created. Audio is queued for download. Open Free reports on the website to review details and create a report. Reply to this voice to append audio; reply with /delete to remove it. Normal AI provider charges apply.`;
+			text = `Free report #${result.studyId} created. Audio is queued for download. Open Free reports on the website to review details and create a report. Reply to this voice to append audio; reply with /delete to remove it.`;
 		}
 	} catch (error) {
 		if (![400, 403, 404, 409].includes(error.status)) throw error;

@@ -1,6 +1,6 @@
 import { error, fail, redirect } from '@sveltejs/kit';
 import { getDb } from '$lib/server/db';
-import { bodyPartId, listBodyParts, saveBodyPart } from '$lib/server/body-parts.js';
+import { bodyPartId, listBodyParts, saveBodyPart, previewBodyParts, confirmBodyParts } from '$lib/server/body-parts.js';
 
 function requireAdmin(locals) {
 	if (!locals.user) throw redirect(302, '/login');
@@ -41,5 +41,31 @@ async function save({ locals, request }, editing) {
 
 export const actions = {
 	create: (event) => save(event, false),
-	update: (event) => save(event, true)
+	update: (event) => save(event, true),
+	preview: async ({ locals, request }) => {
+		requireAdmin(locals);
+		const form = await request.formData();
+		const bulkText = typeof form.get('bulkText') === 'string' ? form.get('bulkText') : '';
+		try {
+			return { bulkText, bulk: await previewBodyParts(getDb(), bulkText) };
+		} catch (caught) {
+			if (!caught.status) throw caught;
+			return fail(caught.status, { error: caught.message, bulkText });
+		}
+	},
+	confirm: async ({ locals, request }) => {
+		requireAdmin(locals);
+		const form = await request.formData();
+		const bulkText = typeof form.get('bulkText') === 'string' ? form.get('bulkText') : '';
+		let proposal;
+		try { proposal = JSON.parse(form.get('proposal')); }
+		catch { return fail(400, { error: 'Invalid body-part preview. Prepare the list again.', bulkText }); }
+		try {
+			const { added, skipped } = confirmBodyParts(getDb(), bulkText, proposal);
+			return { success: true, message: `${added} body part(s) added; ${skipped} existing or repeated entry/entries skipped.` };
+		} catch (caught) {
+			if (!caught.status) throw caught;
+			return fail(caught.status, { error: caught.message, bulkText });
+		}
+	}
 };
