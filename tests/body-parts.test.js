@@ -213,12 +213,42 @@ test('contrast groups expand into all three variants, preserve single examinatio
 	]);
 	assert.equal(preview.rows[1].existing_id, existing.id);
 	assert.deepEqual(listBodyParts(db), [existing]);
-	for (const invalid of [entries.slice(0, 2), [entries[0], entries[1], entries[1]], [entries[0], entries[1], { ...entries[2], name: 'Brain' }], [null]]) {
+	for (const invalid of [entries.slice(0, 2), [entries[0], entries[1], entries[1]], [entries[0], entries[1], { ...entries[2], name: entries[1].name }], [null]]) {
 		await assert.rejects(previewBodyParts(db, 'MRI brain', async () => JSON.stringify({ rows: [{ line: 1, contrastMode: 'variants', entries: invalid }] })), { status: 502 });
 	}
 	const maximum = await previewBodyParts(db, Array(100).fill('MRI brain').join('\n'), async () => JSON.stringify({ rows: Array.from({ length: 100 }, (_, index) => ({ line: index + 1, contrastMode: 'variants', entries })) }));
 	assert.equal(maximum.rows.length, 300);
 	assert.equal(maximum.newCount, 2);
+});
+
+test('contrast tags accept existing catalog label styles without requiring exact English name suffixes', async (t) => {
+	const { db } = await fixture(t);
+	const catalog = [
+		saveBodyPart(db, { code: 'BRAIN_WO', name: 'Brain (without contrast)' }),
+		saveBodyPart(db, { code: 'BRAIN_WC', name: 'Brain with IV contrast' }),
+		saveBodyPart(db, { code: 'BRAIN_WWO', name: 'Brain w/wo contrast' })
+	];
+	const entries = catalog.map(({ code, name }, index) => ({ code, name, contrast: [' WITHOUT ', 'With', 'both'][index] }));
+	const preview = await previewBodyParts(db, 'MRI brain', async () => JSON.stringify({ rows: [{ line: 1, contrastMode: 'variants', entries }] }));
+	assert.equal(preview.rows.length, 3);
+	assert.equal(preview.newCount, 0);
+	assert.deepEqual(preview.rows.map(({ existing_id, code, name }) => ({ id: existing_id, code, name })), catalog);
+	assert.deepEqual(confirmBodyParts(db, 'MRI brain', preview), { added: 0, skipped: 3 });
+	for (const invalid of [
+		entries.slice(0, 2),
+		[entries[0], entries[1], { ...entries[2], contrast: 'with' }],
+		[entries[0], entries[1], { ...entries[2], contrast: 'unknown' }],
+		[entries[0], entries[1], { ...entries[2], contrast: undefined }]
+	]) {
+		await assert.rejects(previewBodyParts(db, 'MRI brain', async () => JSON.stringify({ rows: [{ line: 1, contrastMode: 'variants', entries: invalid }] })), (caught) => caught.status === 502 && /Input line 1.*missing: both/.test(caught.message));
+	}
+	for (const invalid of [
+		[entries[0], entries[1], { ...entries[2], code: entries[1].code }],
+		[entries[0], entries[1], { ...entries[2], name: entries[1].name }]
+	]) {
+		await assert.rejects(previewBodyParts(db, 'MRI brain', async () => JSON.stringify({ rows: [{ line: 1, contrastMode: 'variants', entries: invalid }] })), (caught) => caught.status === 502 && /different codes and names/.test(caught.message));
+	}
+	assert.deepEqual(listBodyParts(db).sort((a, b) => a.id - b.id), catalog);
 });
 
 test('edited review selections are revalidated atomically and deselected or removed rows are not inserted', async (t) => {

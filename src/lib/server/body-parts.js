@@ -119,10 +119,12 @@ Input lines: ${JSON.stringify(lines)}`, getReportGenerationSettings(db).textReas
 				throw failure('The AI groups are missing or out of order.');
 			const entries = group.entries.map((entry) => ({ ...entry, ...specifiedFields(entry) }));
 			if (group.contrastMode === 'variants') {
-				const patterns = new Map([['without', /\bwithout contrast$/i], ['with', /\bwith contrast$/i], ['both', /\bwith and without contrast$/i]]);
-				if (entries.length !== 3 || new Set(entries.map((entry) => entry.contrast)).size !== 3 ||
-					entries.some((entry) => !patterns.get(entry.contrast)?.test(entry.name) || (entry.contrast === 'without' && /\bwith and without contrast$/i.test(entry.name))))
-					throw failure('Expanded examinations require all three distinct contrast variants.');
+				const contrasts = new Set(entries.map((entry) => typeof entry.contrast === 'string' ? entry.contrast.trim().toLowerCase() : null));
+				const missing = ['without', 'with', 'both'].filter((contrast) => !contrasts.has(contrast));
+				if (entries.length !== 3 || missing.length)
+					throw failure(`Input line ${group.line} requires exactly three contrast entries tagged without, with and both (received ${entries.length}; missing: ${missing.join(', ') || 'none'}).`);
+				if (new Set(entries.map((entry) => matchKey(entry.code))).size !== 3 || new Set(entries.map((entry) => matchKey(entry.name))).size !== 3)
+					throw failure(`Input line ${group.line} requires different codes and names for its three contrast variants.`);
 			} else if (group.contrastMode !== 'single' || group.entries.length !== 1) {
 				throw failure('Single examinations require exactly one entry.');
 			}

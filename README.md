@@ -290,6 +290,8 @@ For bulk creation, use **Add body parts from a list** and enter one examination 
 
 Editing retains the entry's ID and updates its labels wherever referenced, including existing recordings and templates. It does not replace imported source descriptions, change examination details/order, modify saved report text, or clear signatures. Use a new entry for a different examination rather than repurposing one already in use. Only administrators can load this management page or submit changes; deletion is not provided. No database migration is needed for this page.
 
+Bulk contrast variants are validated by their structured contrast tags, not exact wording at the end of their names, so existing labels such as “with IV contrast” or “w/wo contrast” can be reused unchanged. Missing contrast variants and repeated codes/names are rejected with the input line number before anything is saved.
+
 ### Searching modality and examination lists
 
 The study filters and recording configuration use single-field searchable dropdowns for Modality and Exam type / Body part. Click the field or its arrow, then type any part of a code or name (case-insensitive), such as `mrc` for `MRCP`, and choose from the shortened list. Clear the text to show all options. Arrow keys navigate options; Enter selects, and Escape cancels the search without closing the recording dialog. Searching alone does not change a saved selection or apply filters; leaving the field without choosing restores its previous selection. Only selected IDs are submitted. In recordings, choosing an examination adds it and resets the field so the same body part can be added again with different details. Signed, processing, disabled-study and typist configuration protections remain unchanged.
