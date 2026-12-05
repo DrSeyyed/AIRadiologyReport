@@ -40,6 +40,28 @@ test('unknown and legacy selections use saved labels rather than guessing an exa
 	assert.equal(reportTitle(null), 'Radiology report');
 });
 
+test('ultrasound titles omit routine non-contrast wording but preserve contrast-enhanced examinations', () => {
+	const ultrasound = { modality_code: 'US', modality_name: 'Ultrasound' };
+	for (const name of ['Thyroid without contrast', 'Thyroid (without contrast)', 'Thyroid Ultrasound without contrast'])
+		assert.equal(reportTitle({ ...ultrasound, exam_type_name: name, exam_details: 'left' }), 'Left Thyroid Ultrasound');
+	assert.equal(reportTitle({ modality_name: 'Ultrasound', exam_type_name: 'Thyroid without contrast' }), 'Thyroid Ultrasound');
+	assert.equal(reportTitle({ ...ultrasound, exam_type_name: 'Thyroid', exam_details: 'without contrast' }), 'Thyroid Ultrasound');
+	assert.equal(reportTitle({ ...ultrasound, exam_type_name: 'Thyroid', exam_details: 'right; without contrast' }), 'Right Thyroid Ultrasound');
+	for (const contrast of ['with contrast', 'with and without contrast'])
+		assert.equal(reportTitle({ ...ultrasound, exam_type_name: `Liver ${contrast}` }), `Liver Ultrasound ${contrast}`);
+	assert.equal(reportTitle({ ...ultrasound, exam_types: [{ name: 'Thyroid without contrast' }, { name: 'Liver with contrast' }] }), 'Thyroid Ultrasound + Liver Ultrasound with contrast');
+});
+
+test('titles remove unspecified examination placeholders without changing clinical instructions or saved labels', () => {
+	const recording = { ...mri, exam_type_name: 'Brain without contrast (unspecific)', exam_details: 'left; contrast not specified' };
+	assert.equal(reportTitle(recording), 'Left Brain MRI without contrast');
+	assert.equal(recording.exam_type_name, 'Brain without contrast (unspecific)');
+	for (const suffix of ['UNSPEC', '(unspecified contrast)', 'NOS', 'contrast not specified'])
+		assert.equal(reportTitle({ ...mri, exam_type_name: `Brain ${suffix}`, exam_details: 'unspecified' }), 'Brain MRI');
+	assert.equal(reportTitle({ ...mri, exam_type_code: 'BRAIN_UNSPEC_UNSPECIFIC' }), 'BRAIN MRI');
+	assert.equal(reportTitle({ ...mri, exam_type_name: 'Brain', exam_details: 'Follow up nonspecific findings' }), 'Brain MRI (Follow up nonspecific findings)');
+});
+
 test('a single explicit examination uses its own details instead of the legacy shared field', () => {
 	const recording = { ...mri, exam_details: 'left', exam_types: [{ id: 3, name: 'Hand with contrast', exam_details: '' }] };
 	assert.equal(reportTitle(recording), 'Hand MRI with contrast');

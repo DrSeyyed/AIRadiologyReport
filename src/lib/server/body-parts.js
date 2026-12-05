@@ -1,4 +1,5 @@
 import { createHash } from 'node:crypto';
+import { cleanExaminationMetadata } from '../examination-metadata.js';
 import { openaiGenerateReport } from './recording-generation.js';
 import { getReportGenerationSettings } from './report-generation-settings.js';
 
@@ -43,14 +44,13 @@ export function saveBodyPart(db, { id, code, name }) {
 
 const catalogSnapshot = (catalog) => createHash('sha256').update(JSON.stringify(catalog)).digest('hex');
 const matchKey = (value) => value.trim().replace(/\s+/g, ' ').toLowerCase();
-const unspecifiedNameSuffix = /\s*(?:[-,:]\s*)?(?:\((?:unspecified contrast|contrast unspecified|not specified|unspecified|unspec|nos)\)|\b(?:unspecified contrast|contrast unspecified|not specified|unspecified|unspec|nos))\.?\s*$/i;
 
 function specifiedFields(item) {
 	if (!item || typeof item !== 'object' || Array.isArray(item)) throw failure('Invalid body-part entry.');
 	const fields = bodyPartFields(item);
 	return bodyPartFields({
-		code: fields.code.replace(/(?:_(?:UNSPECIFIED|UNSPEC|UNSP|NOS))+$/i, ''),
-		name: fields.name.replace(unspecifiedNameSuffix, '').trim()
+		code: cleanExaminationMetadata(fields.code),
+		name: cleanExaminationMetadata(fields.name)
 	});
 }
 

@@ -178,6 +178,11 @@ test('extraction only proposes; confirmation atomically matches/creates ordered 
 	assert.match(prompt, /Transliterate the dictated patient name into Latin letters/);
 	assert.match(prompt, /description \(always an empty string/);
 	assert.match(prompt, /not findings or a report/);
+	assert.match(prompt, /Default each examination to WITHOUT contrast unless the dictation explicitly states with contrast or with and without contrast for that examination/);
+	assert.match(prompt, /Do not infer contrast from findings, enhancement, diagnoses, templates or catalog availability/);
+	assert.match(prompt, /For routine ultrasound, use the plain body-part name without adding "without contrast"/);
+	assert.match(prompt, /Do not use an unspecified-contrast entry as a substitute/);
+	assert.match(prompt, /Never use unspecified, unspecific, UNSPEC, NOS, unknown or not specified as placeholder suffixes/);
 	assert.equal(db.prepare('SELECT count(*) n FROM exam_types').get().n, 1);
 	assert.equal(getFreeReport(db, study.id, attending).patient_fullname, study.patient_fullname);
 	result.proposal.examinations.push({ exam_type_id: null, code: 'DUPLICATE-BRAIN', name: 'brain', exam_details: 'right' });
@@ -205,6 +210,30 @@ test('extraction rejects invalid provider output, provider failure and concurren
 	} }), { status: 409 });
 	assert.equal(db.prepare('SELECT count(*) n FROM exam_types').get().n, 1);
 	assert.equal(getFreeReport(db, study.id, attending).patient_fullname, study.patient_fullname);
+});
+
+test('extracted examination placeholders are cleaned in review and cannot be saved as new catalog entries', async (t) => {
+	const { db, attached } = fixture(t);
+	const study = await attached();
+	const value = { ...proposal(), examinations: [
+		{ exam_type_id: 1, exam_details: 'unspecified' },
+		{ exam_type_id: null, code: 'SPINE_UNSPEC_UNSPECIFIC', name: 'Spine without contrast (contrast unspecified)', exam_details: 'right; laterality not specified' }
+	] };
+	const transcribe = async () => ({ text: 'Synthetic patient. Brain MRI and right spine MRI.' });
+	const result = await extractFreeReportDetails(db, study.id, attending, { transcribe, generate: async () => JSON.stringify(value) });
+	assert.deepEqual(result.proposal.examinations, [
+		{ exam_type_id: 1, exam_details: '' },
+		{ exam_type_id: null, code: 'SPINE', name: 'Spine without contrast', exam_details: 'right' }
+	]);
+	assert.equal(db.prepare('SELECT count(*) n FROM exam_types').get().n, 1);
+	const invalid = { ...value, examinations: [{ exam_type_id: null, code: 'UNSPEC', name: 'unspecific', exam_details: '' }] };
+	await assert.rejects(extractFreeReportDetails(db, study.id, attending, { transcribe, generate: async () => JSON.stringify(invalid) }), (error) => error.status === 502 && /not an unspecified placeholder/.test(error.message));
+	assert.throws(() => saveFreeReportDetails(db, study.id, attending, { ...result, proposal: invalid }), /not an unspecified placeholder/);
+	const saved = saveFreeReportDetails(db, study.id, attending, { ...result, proposal: value });
+	assert.deepEqual(saved.recordings[0].exam_types.map(({ code, name, exam_details }) => [code, name, exam_details]), [
+		['BRAIN', 'Brain', ''], ['SPINE', 'Spine without contrast', 'right']
+	]);
+	assert.equal(db.prepare('SELECT count(*) n FROM exam_types').get().n, 2);
 });
 
 test('confirmation rejects pending/stale audio, processing/signature locks and rolls back partially created body parts', async (t) => {

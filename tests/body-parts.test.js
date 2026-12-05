@@ -196,7 +196,7 @@ test('contrast groups expand into all three variants, preserve single examinatio
 	const groups = [
 		{ line: 1, contrastMode: 'variants', entries },
 		{ line: 2, contrastMode: 'single', entries: [{ code: 'WRIST_WO', name: 'Wrist without contrast' }] },
-		{ line: 3, contrastMode: 'single', entries: [{ code: 'CHEST_XR_UNSPEC', name: 'Chest X-ray - unspec' }] }
+		{ line: 3, contrastMode: 'single', entries: [{ code: 'CHEST_XR_UNSPEC_UNSPECIFIC', name: 'Chest X-ray - unspecific (contrast unspecified)' }] }
 	];
 	const text = 'MRI brain\nWrist without contrast\nChest X-ray';
 	const preview = await previewBodyParts(db, text, async (prompt) => {
