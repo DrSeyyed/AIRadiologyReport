@@ -3,7 +3,7 @@
 	let busy = $state(false);
 	let error = $state('');
 	const signed = $derived(Boolean(recording.typist_checked));
-	const clinicallySigned = $derived(Boolean(recording.resident_checked && recording.attending_checked));
+	const clinicallySigned = $derived(Boolean((study.is_free_report || recording.resident_checked) && recording.attending_checked));
 	const authorized = $derived(user?.role === 'admin' || user?.role === 'typist' ||
 		(user?.role === 'attending' && Number(user.id) === Number(study.corresponding_attending_id)) ||
 		(user?.role === 'resident' && Number(user.id) === Number(recording.corresponding_resident_id)));
@@ -42,7 +42,7 @@
 	{#if signed}
 		<p>Typist confirmation by {recording.typist_signer_fullname || 'Unknown signer'}{#if recording.typist_signed_at} · {recording.typist_signed_at}{/if}</p>
 	{:else if !clinicallySigned}
-		<p class="text-xs opacity-70">Resident and attending must sign before confirming printing.</p>
+		<p class="text-xs opacity-70">{study.is_free_report ? 'Attending must sign before confirming printing.' : 'Resident and attending must sign before confirming printing.'}</p>
 	{:else}
 		<p class="text-xs opacity-70">Confirm only after printing.</p>
 	{/if}

@@ -17,7 +17,7 @@
 	import { studyRowStatus, studyRowStatuses, studyStatusHref } from '$lib/study-row-status.js';
 	import { floatingDisclosure } from '$lib/floating-disclosure.js';
 
-	let { data, showNewModal = $bindable(), showEditModal = $bindable(), recordingsForStudy = $bindable() } = $props();
+	let { data, showNewModal = $bindable(), showEditModal = $bindable(), recordingsForStudy = $bindable(), freeReports = false, onExtract, extractingId = null } = $props();
 	let warning = $state('');
 	let notice = $state('');
 	let restoringId = $state(null);
@@ -51,21 +51,24 @@
 	});
 	const isAdmin = $derived(data.user?.role === 'admin');
 	const readOnly = $derived(data.user?.role === 'typist');
-	const headers = [
+	const base = $derived(freeReports ? '/free-reports' : '/studies');
+	const statuses = $derived(studyRowStatuses.map((status) => freeReports && status.key === 'signed' ? { ...status, label: 'All signed (A/T)' } : status));
+	const headers = $derived([
 		{ label: 'Patient', columns: [{ key: 's.patient_code', label: 'Code' }, { key: 's.patient_fullname', label: 'Full name' }, { key: 's.patient_age', label: 'Age' }] },
-		{ label: 'Examination', columns: [{ key: 's.exam_date_jalali', label: 'Date / time' }, { key: 'source_modality', label: 'Source modality' }, { key: 'source_description', label: 'Source description' }] },
-		{ label: 'Review team', columns: [{ key: 'attending_fullname', label: 'Study attending' }, { key: 'residents', label: 'Resident' }] },
-		{ label: 'Reporting', columns: [{ key: 'recording_count', label: 'Recordings' }, { key: 'report_count', label: 'Reports' }, { key: 'resident_checked_count', label: 'R', name: 'Resident signatures' }, { key: 'attending_checked_count', label: 'A', name: 'Attending signatures' }, { key: 'typist_checked_count', label: 'T', name: 'Typist signatures' }] },
+		{ label: 'Examination', columns: [{ key: 's.exam_date_jalali', label: freeReports ? 'First voice / Tehran' : 'Date / time' }, { key: 'source_modality', label: freeReports ? 'Modality' : 'Source modality' }, { key: 'source_description', label: freeReports ? 'Body parts / details' : 'Source description' }] },
+		{ label: 'Review team', columns: [{ key: 'attending_fullname', label: 'Study attending' }, ...freeReports ? [] : [{ key: 'residents', label: 'Resident' }]] },
+		{ label: 'Reporting', columns: [{ key: 'recording_count', label: 'Recordings' }, { key: 'report_count', label: 'Reports' }, ...freeReports ? [] : [{ key: 'resident_checked_count', label: 'R', name: 'Resident signatures' }], { key: 'attending_checked_count', label: 'A', name: 'Attending signatures' }, { key: 'typist_checked_count', label: 'T', name: 'Typist signatures' }] },
 		{ label: 'Status', columns: [] },
-		{ label: 'Actions', columns: [{ key: 'is_favorite', label: 'My favorites' }] }
-	];
-	const signatureRoles = [
-		{ key: 'resident_checked_count', label: 'Resident', short: 'R' },
+		{ label: 'Actions', columns: freeReports ? [] : [{ key: 'is_favorite', label: 'My favorites' }] }
+	]);
+	const signatureRoles = $derived([
+		...freeReports ? [] : [{ key: 'resident_checked_count', label: 'Resident', short: 'R' }],
 		{ key: 'attending_checked_count', label: 'Attending', short: 'A' },
 		{ key: 'typist_checked_count', label: 'Typist', short: 'T' }
-	];
+	]);
 
 	function canDelete(study) {
+		if (freeReports) return !study.attending_checked_count && !study.typist_checked_count;
 		return isAdmin || !study.attending_checked_count || (data.user?.role === 'attending' && data.user.id === study.corresponding_attending_id);
 	}
 
@@ -120,28 +123,32 @@
 	<header class="worklist-toolbar">
 		<div>
 			<p class="eyebrow">Clinical workspace</p>
-			<h2 class="page-title">Studies <span class="result-count">{data.paging.total ?? data.studies.length}</span></h2>
+			<h2 class="page-title">{freeReports ? 'Free reports' : 'Studies'} <span class="result-count">{data.paging.total ?? data.studies.length}</span></h2>
 			<p class="toolbar-caption">Patient, examination and reporting progress at a glance.</p>
 		</div>
 		<div class="toolbar-actions">
+			{#if freeReports}
+				<button class="btn btn-sm btn-outline" disabled={extractingId !== null} onclick={() => invalidateAll()}>Refresh</button>
+			{:else}
 			{#if canImportStudies(data.user)}<a class="btn btn-sm btn-outline" href={resolve('/studies/import')}>Import studies</a>{/if}
 			{#if !readOnly}<button class="btn btn-sm btn-primary" onclick={() => (showNewModal = true)}>+ New Study</button>{/if}
+			{/if}
 		</div>
 	</header>
 	<nav class="status-navigation" aria-label="Study status filters">
 		<ul>
-			{#each [{ key: '', label: 'All studies' }, ...studyRowStatuses] as status (status.key)}
+			{#each [{ key: '', label: 'All studies' }, ...statuses] as status (status.key)}
 				<li>
 					<a class="study-status status-filter" data-study-status={status.key}
 						aria-current={(data.filters.status || '') === status.key ? 'true' : undefined}
-						href={resolve(studyStatusHref(page.url.search, status.key))}>
+						href={resolve(studyStatusHref(page.url.search, status.key, base))}>
 						<span class="status-dot" aria-hidden="true"></span>{status.label}
 					</a>
 				</li>
 			{/each}
 		</ul>
 	</nav>
-	<Filters {data} />
+	{#if !freeReports}<Filters {data} />{/if}
 	{#if tableOverflows}
 		<div class="table-scroll-controls">
 			<p>Scroll horizontally to see all columns</p>
@@ -170,7 +177,7 @@
 										{@const active = data.paging.orderedby === column.key}
 										{@const nextDirection = active && data.paging.orderdir === 'ASC' ? 'descending' : 'ascending'}
 										<a class="sort-link" class:sort-active={active}
-											href={resolve(studySortHref(page.url.search, column.key, data.paging.orderedby, data.paging.orderdir))}
+											href={resolve(studySortHref(page.url.search, column.key, data.paging.orderedby, data.paging.orderdir, base))}
 											aria-label={`Sort by ${column.name || column.label}, ${nextDirection}`}>
 											{column.name || column.label} <span aria-hidden="true">{active ? data.paging.orderdir === 'ASC' ? '↑' : '↓' : '↕'}</span>
 										</a>
@@ -194,11 +201,11 @@
 						</td>
 						<td>
 							<div class="exam-heading"><span class="modality-badge" dir="auto">{study.source_modality || study.modality_code || '—'}</span><span class="exam-date">{study.exam_date_jalali}<span class="exam-time">{study.exam_time}</span></span></div>
-							<div class="exam-description"><StudyDescription text={study.source_description || study.description || '-'} /></div>
+							<div class="exam-description"><StudyDescription text={freeReports ? study.source_description || 'Not configured' : study.source_description || study.description || '-'} /></div>
 						</td>
 						<td>
 							<div class="reviewer"><span class="field-label">Attending</span><span dir="auto">{study.attending_fullname || 'Unassigned'}</span></div>
-							<div class="reviewer"><span class="field-label">Resident</span><div>{#each study.residents as resident (resident.id)}<div dir="auto">{resident.full_name}</div>{:else}<span class="secondary-text">Unassigned</span>{/each}</div></div>
+							{#if !freeReports}<div class="reviewer"><span class="field-label">Resident</span><div>{#each study.residents as resident (resident.id)}<div dir="auto">{resident.full_name}</div>{:else}<span class="secondary-text">Unassigned</span>{/each}</div></div>{/if}
 							<details class="attention-disclosure" use:floatingDisclosure>
 								<summary class:attention-active={Boolean(study.needs_attention)}>{study.needs_attention ? 'Needs attention' : study.attention_note ? 'Attention note' : readOnly || study.disabled ? 'Attention' : 'Add attention note'}</summary>
 								<div class="attention-editor floating-panel" data-floating-panel><StudyAttention {study} user={data.user} /></div>
@@ -218,24 +225,27 @@
 							</div>
 						</td>
 						<td>
-							<span class="status-badge" class:disabled-badge={Boolean(study.disabled)}>{studyRowStatuses.find((item) => item.key === status)?.label}</span>
+							<span class="status-badge" class:disabled-badge={Boolean(study.disabled)}>{statuses.find((item) => item.key === status)?.label}</span>
+							{#if freeReports && study.pending_count}<p class="secondary-text">{study.pending_count} audio pending</p>{/if}
 						</td>
 						<td>
 							<div class="row-actions">
 								<button class="btn btn-xs btn-primary report-button" onclick={() => { recordingsForStudy = study; }}>Recordings & reports <span aria-hidden="true">→</span></button>
-								<div class="quick-actions"><PacsViewer {study} template={data.pacsViewerUrl} user={data.user} /><StudyFavorite {study} compact /></div>
+								{#if freeReports}
+									<button class="btn btn-xs btn-outline report-button" disabled={extractingId !== null || study.disabled || study.pending_count > 0 || !recordingCount || !canDelete(study)} onclick={() => onExtract(study)}>Extract details with AI</button>
+								{:else}<div class="quick-actions"><PacsViewer {study} template={data.pacsViewerUrl} user={data.user} /><StudyFavorite {study} compact /></div>{/if}
 								<details class="more-actions" use:floatingDisclosure>
 									<summary class="btn btn-xs btn-ghost" aria-label={`More actions for study ${study.patient_code}`}>More actions</summary>
 									<div class="action-list floating-panel" data-floating-panel>
-										<button class="btn btn-xs btn-ghost action-button" onclick={() => (favoriteForStudy = study)}>Favorite categories{study.favorite_category_ids?.length ? ` (${study.favorite_category_ids.length})` : ''}</button>
-										{#if isAdmin}
+										{#if !freeReports}<button class="btn btn-xs btn-ghost action-button" onclick={() => (favoriteForStudy = study)}>Favorite categories{study.favorite_category_ids?.length ? ` (${study.favorite_category_ids.length})` : ''}</button>{/if}
+										{#if isAdmin && !freeReports}
 											<button class="btn btn-xs btn-ghost action-button" disabled={refreshingTelegramId !== null} onclick={() => refreshTelegram(study)}>{refreshingTelegramId === study.id ? 'Queuing Telegram refresh…' : 'Refresh Telegram message'}</button>
 										{/if}
 										{#if !readOnly}
-											{#if study.disabled && canRestoreStudy(data.user)}
+											{#if !freeReports && study.disabled && canRestoreStudy(data.user)}
 												<button class="btn btn-xs btn-primary action-button" disabled={restoringId !== null} onclick={() => restore(study)}>{restoringId === study.id ? 'Restoring…' : 'Restore study'}</button>
 											{/if}
-											<button class="btn btn-xs btn-ghost action-button" disabled={Boolean(study.disabled)} onclick={() => (showEditModal = study)}>Edit study</button>
+											<button class="btn btn-xs btn-ghost action-button" disabled={Boolean(study.disabled) || (freeReports && (extractingId !== null || study.pending_count > 0 || !canDelete(study)))} onclick={() => (showEditModal = study)}>Edit study</button>
 											<button class="btn btn-xs btn-error action-button" disabled={!canDelete(study)} onclick={() => { warning = ''; deleteForStudy = study; }}>{study.disabled ? 'Retry deletion' : 'Delete'}</button>
 										{/if}
 									</div>
@@ -243,11 +253,11 @@
 							</div>
 						</td>
 					</tr>
-				{:else}<tr><td colspan="6" class="empty-state"><strong>No studies found</strong><span>Try a different search, date range or status.</span></td></tr>{/each}
+				{:else}<tr><td colspan="6" class="empty-state"><strong>{freeReports ? 'No free reports yet' : 'No studies found'}</strong><span>{freeReports ? 'Send the bot a private voice, or choose another status.' : 'Try a different search, date range or status.'}</span></td></tr>{/each}
 			</tbody>
 		</table>
 	</div>
-	<StudyPagination paging={data.paging} position="below table" />
+	<StudyPagination paging={data.paging} position="below table" {base} />
 </section>
 
 <style>

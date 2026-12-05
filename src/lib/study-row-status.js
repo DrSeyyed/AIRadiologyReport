@@ -6,12 +6,12 @@ export const studyRowStatuses = [
 	{ key: 'disabled', label: 'Disabled' }
 ];
 
-export function studyStatusHref(search, status) {
+export function studyStatusHref(search, status, base = '/studies') {
 	const params = new URLSearchParams(search);
 	if (studyRowStatuses.some(({ key }) => key === status)) params.set('status', status);
 	else params.delete('status');
 	params.set('page', '1');
-	return `/studies?${params}`;
+	return `${base}?${params}`;
 }
 
 export function studyRowStatus(study) {
@@ -19,7 +19,8 @@ export function studyRowStatus(study) {
 	if (study.needs_attention) return 'attention';
 	const count = study.recording_count ?? 0;
 	if (count === 0) return 'no-recording';
-	return ['resident_checked_count', 'attending_checked_count', 'typist_checked_count'].every(
+	const roles = study.is_free_report ? ['attending_checked_count', 'typist_checked_count'] : ['resident_checked_count', 'attending_checked_count', 'typist_checked_count'];
+	return roles.every(
 		(key) => (study[key] ?? 0) === count
 	)
 		? 'signed'

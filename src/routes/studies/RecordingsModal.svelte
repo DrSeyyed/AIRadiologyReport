@@ -130,7 +130,8 @@
 		<h3 id="recordings-title" class="text-lg font-bold">Recordings & reports — {studyLabel(study)}</h3>
 		<p>{study.patient_code} — {patientName(detail ?? study)}</p>
 		{#if detail?.disabled ?? study.disabled}<p class="alert alert-warning">Disabled study: recordings and reports are read-only. New Telegram voice replies are not processed.</p>{/if}
-		<p class="text-sm">Source modality: {detail?.source_modality || detail?.modality_code || study.modality_code || 'Not specified'}<br />Source description (reference only): {detail?.source_description || detail?.description || study.source_description || study.description || 'Not specified'}</p>
+		{#if study.is_free_report}<p class="text-sm">Each recording below has its own modality, body parts and reporting details / side.</p>
+		{:else}<p class="text-sm">Source modality: {detail?.source_modality || detail?.modality_code || study.modality_code || 'Not specified'}<br />Source description (reference only): {detail?.source_description || detail?.description || study.source_description || study.description || 'Not specified'}</p>{/if}
 		<p class="text-sm">Study attending: {detail?.attending_fullname || study.attending_fullname || 'Not assigned'}</p>
 		<div class="flex flex-wrap items-center gap-3">
 			{#if !readOnly}

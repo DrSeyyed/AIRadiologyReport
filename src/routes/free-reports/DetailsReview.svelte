@@ -53,7 +53,7 @@
 				</div>
 				<SearchableSelect label="Modality (required)" options={modalities} bind:value={modality} emptyLabel="Select modality" />
 			</div>
-			<label class="form-control"><span class="label-text">Study details</span><textarea class="textarea textarea-bordered" dir="auto" bind:value={proposal.description} maxlength="2000"></textarea></label>
+			<p class="text-sm">Use English for all metadata. Transliterate patient names into Latin letters. Add only laterality or important reporting instructions to each body part, not findings.</p>
 			<div class="flex flex-wrap items-end gap-3">
 				<SearchableSelect label="Add existing body part" options={examTypes} emptyLabel="Select body part" resetOnSelect onSelect={(id) => { if (id) examinations = [...examinations, { key: nextKey++, exam_type_id: Number(id), exam_details: '' }]; }} />
 				<button class="btn btn-sm btn-outline" onclick={() => examinations = [...examinations, { key: nextKey++, exam_type_id: null, code: '', name: '', exam_details: '' }]}>Add missing body part</button>
@@ -79,7 +79,7 @@
 								<label class="form-control"><span class="label-text">New name (include contrast)</span><input class="input input-bordered" bind:value={exam.name} maxlength="200" /></label>
 							</div>
 						{/if}
-						<label class="form-control"><span class="label-text">Details / side</span><input class="input input-bordered" bind:value={exam.exam_details} maxlength="200" /></label>
+						<label class="form-control"><span class="label-text">Details / side (English reporting instructions only)</span><input class="input input-bordered" bind:value={exam.exam_details} maxlength="200" /></label>
 					</li>
 				{/each}
 			</ol>

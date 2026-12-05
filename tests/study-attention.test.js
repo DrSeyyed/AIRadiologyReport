@@ -97,6 +97,20 @@ test('attention API validates IDs, JSON, checkbox and note types and length with
 	assert.equal((await call({ needs_attention: false, attention_note: '' })).status, 200);
 });
 
+test('free-report attention remains owner/admin only and never publishes private notes to Telegram', async (t) => {
+	const db = new Database(':memory:'); db.exec(schema); seed(db);
+	db.exec("UPDATE studies SET is_free_report=1,free_report_owner_id=4,telegram_message_id='77' WHERE id=1");
+	const key = `privateAttention_${randomUUID()}`; globalThis[key] = db;
+	t.after(() => { delete globalThis[key]; db.close(); });
+	t.mock.method(globalThis, 'fetch', () => assert.fail('Private attention must not publish Telegram messages'));
+	const { PATCH } = await loadRoute('../src/routes/api/studies/[id]/attention/+server.js', key);
+	const call = (id, role) => PATCH({ locals: { user: { id, role } }, params: { id: '1' }, request: { json: async () => ({ needs_attention: true, attention_note: 'Private reporting instructions' }) } });
+	for (const [id, role, status] of [[2, 'resident', 404], [3, 'attending', 404], [5, 'typist', 403]]) assert.equal((await call(id, role)).status, status);
+	assert.equal(getStudyDetail(db, 1).attention_note, '');
+	for (const [id, role] of [[4, 'attending'], [1, 'admin']]) assert.equal((await call(id, role)).status, 200);
+	assert.equal(getStudyDetail(db, 1).attention_note, 'Private reporting instructions');
+});
+
 test('Telegram messages show attention status and safely distinguish retained notes from active requests', () => {
 	const active = buildStudyMessage({ needs_attention: 1, attention_note: 'Repeat <imaging> & more history\nConfirm symptoms' });
 	assert.match(active, /Needs attention: ⚠️ Yes\nAttention note: Repeat &lt;imaging&gt; &amp; more history\nConfirm symptoms/);

@@ -1,10 +1,11 @@
 <script>
+	import { untrack } from 'svelte';
 	import { date, time } from '$lib/time.client';
 	import { patientName } from '$lib/patient-name.js';
 
 	let { data, saveEdit, onClose, setSuccessMsg, successMsg, study } = $props();
 
-	const form = $state({
+	const form = $state(untrack(() => ({
 		exam_date_jalali: study?.exam_date_jalali ?? $date,
 		exam_time: study?.exam_time ?? $time,
 		modality_id: study?.modality_id ?? '',
@@ -17,7 +18,7 @@
 		corresponding_attending_id: study?.corresponding_attending_id ?? '',
 		dicom_url: study?.dicom_url ?? '',
 		description: study?.description ?? ''
-	});
+	})));
 
 	let busy = $state(false);
 	let errorMsg = $state('');
@@ -100,6 +101,7 @@
 					class="input-bordered input w-full"
 					placeholder={$date}
 					bind:value={form.exam_date_jalali}
+					readonly={Boolean(study?.is_free_report)}
 					required
 				/>
 			</label>
@@ -110,6 +112,7 @@
 					class="input-bordered input w-full"
 					placeholder={$time}
 					bind:value={form.exam_time}
+					readonly={Boolean(study?.is_free_report)}
 				/>
 			</label>
 
@@ -180,7 +183,7 @@
 			<!-- Modality -->
 			<label class="form-control">
 				<div class="label"><span class="label-text">Source modality (optional reference)</span></div>
-								<select class="select-bordered select w-full" bind:value={form.modality_id}>
+								<select class="select-bordered select w-full" bind:value={form.modality_id} disabled={Boolean(study?.is_free_report)}>
 									<option value="">Unknown / not specified</option>
 					{#each data.modalities as m (m.id)}
 						<option value={m.id}>{m.code}</option>
@@ -190,7 +193,7 @@
 
 			<label class="form-control">
 				<div class="label"><span class="label-text">Study attending (required)</span></div>
-				<select class="select-bordered select w-full" bind:value={form.corresponding_attending_id} required>
+				<select class="select-bordered select w-full" bind:value={form.corresponding_attending_id} disabled={Boolean(study?.is_free_report)} required>
 					<option value="">Select attending</option>
 					{#each data.users.filter((u) => u.role === 'attending') as u (u.id)}
 						<option value={u.id}>{u.full_name}</option>
@@ -198,7 +201,8 @@
 				</select>
 			</label>
 
-			{#if study}<p class="text-sm opacity-70">Attending changes require unsigned recordings and completed processing.</p>{/if}
+			{#if study?.is_free_report}<p class="text-sm opacity-70">The first voice date/time and owner are fixed. Use English patient names (Latin transliteration). Edit modality, body parts and reporting details in Recordings &amp; reports.</p>
+			{:else if study}<p class="text-sm opacity-70">Attending changes require unsigned recordings and completed processing.</p>{/if}
 
 			<!-- Optional fields -->
 			<label class="form-control md:col-span-2">
@@ -210,11 +214,11 @@
 				/>
 			</label>
 
-			<label class="form-control md:col-span-2">
+			{#if !study?.is_free_report}<label class="form-control md:col-span-2">
 				<div class="label"><span class="label-text">Study description (optional reference only)</span></div>
 				<textarea class="textarea-bordered textarea w-full" rows="3" bind:value={form.description}
 				></textarea>
-			</label>
+			</label>{/if}
 		</fieldset>
 
 		<div class="modal-action">

@@ -29,10 +29,10 @@ export function normalizeStudySort(value) {
 	return studySortOptions.some((option) => option.value === key) ? key : 's.exam_date_jalali';
 }
 
-export function studySortHref(search, column, orderedby, orderdir) {
+export function studySortHref(search, column, orderedby, orderdir, base = '/studies') {
 	const params = new URLSearchParams(search);
 	params.set('orderedby', normalizeStudySort(column));
 	params.set('orderdir', normalizeStudySort(orderedby) === column && orderdir === 'ASC' ? 'DESC' : 'ASC');
 	params.set('page', '1');
-	return `/studies?${params}`;
+	return `${base}?${params}`;
 }

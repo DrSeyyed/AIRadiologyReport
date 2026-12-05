@@ -246,7 +246,7 @@
 	{#if study.disabled}<p class="text-sm text-error">Disabled study: read-only. Telegram voice replies are not processed.</p>
 	{:else if readOnly}<p class="text-sm">Typist access: read-only except for printing confirmation.</p>{/if}
 	{#if !configured}<p class="text-sm">Select and save modality and examination before creating a report.</p>{/if}
-	{#if signed}<p class="text-sm">{study.is_free_report ? 'Signed report: withdraw the attending signature before making changes.' : 'Signed report: withdraw printing confirmation, then attending and resident signatures before making changes.'}</p>{/if}
+	{#if signed}<p class="text-sm">{study.is_free_report ? 'Signed report: withdraw printing confirmation, then the attending signature before making changes.' : 'Signed report: withdraw printing confirmation, then attending and resident signatures before making changes.'}</p>{/if}
 	{#if error}<div class="alert alert-error" role="alert">{error}</div>{/if}
 	<div class="flex flex-wrap items-center gap-3">
 		{#if !readOnly}
@@ -263,7 +263,7 @@
 		</label>
 	</div>
 	<TranscriptionPreview {study} {recording} {user} disabled={busy} bind:busy={transcribing} />
-	{#if !study.is_free_report}<TypistSignature {study} {recording} {user} {onChanged} disabled={working} />{/if}
+	<TypistSignature {study} {recording} {user} {onChanged} disabled={working} />
 	{#if residentSigned}<p class="text-sm">Resident signature by {recording.resident_signer_fullname || 'Unknown signer'}{#if residentOverride} (on behalf of {recording.resident_fullname || 'assigned resident'}){/if}{#if recording.resident_signed_at} · {recording.resident_signed_at}{/if}</p>{/if}
 	{#if attendingSigned}<p class="text-sm">Attending signature by {recording.attending_signer_fullname || 'Unknown signer'}{#if recording.attending_signed_at} · {recording.attending_signed_at}{/if}</p>{/if}
 	{#if !study.is_free_report && !residentSigned}<p class="text-xs opacity-70">Resident signing: assigned resident, study attending or administrator. Attending approval requires the resident signature.</p>{/if}

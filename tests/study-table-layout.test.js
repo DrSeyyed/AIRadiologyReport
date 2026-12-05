@@ -36,7 +36,7 @@ async function component(name, search = '') {
 
 test('pagination is above and below the table, outside filters, with query-preserving native forms', async () => {
 	const source = read('StudyTable.svelte');
-	assert.match(source, /<Filters \{data\} \/>[\s\S]*<table[\s\S]*<\/table>[\s\S]*<StudyPagination paging=\{data.paging\} position="below table" \/>/);
+	assert.match(source, /<Filters \{data\} \/>[\s\S]*<table[\s\S]*<\/table>[\s\S]*<StudyPagination paging=\{data.paging\} position="below table" \{base\} \/>/);
 	assert.match(read('Filters.svelte'), /<StudyPagination paging=\{data.paging\} position="above table" inline \/>/);
 	const filters = read('Filters.svelte');
 	assert.doesNotMatch(filters, /<select\s+name="(?:page|rowcount)"/);
@@ -254,8 +254,8 @@ test('table preserves study information, sorting, workflow buttons, and role res
 		} } });
 		for (const value of [study.patient_code, study.patient_fullname, study.source_modality, study.source_description, study.attending_fullname, study.residents[0].full_name]) assert.ok(body.includes(value.trim()));
 		assert.match(body, /Recordings &amp; reports/);
-		assert.equal((body.match(/<th\b/g) || []).length, 5);
-		assert.equal((body.match(/<td\b/g) || []).length, 5);
+		assert.equal((body.match(/<th\b/g) || []).length, 6);
+		assert.equal((body.match(/<td\b/g) || []).length, 6);
 		for (const label of ['Patient', 'Examination', 'Review team', 'Reporting', 'Status', 'Actions']) assert.ok(body.includes(label));
 		assert.match(body, /Resident signatures: 2 of 2/);
 		assert.match(body, /Attending signatures: 0 of 2/);

@@ -13,7 +13,8 @@ export function load({ locals, url }) {
 			...listFreeReports(db, locals.user, url.searchParams),
 			modalities: db.prepare('SELECT id, code, name FROM modalities ORDER BY name').all(),
 			exam_types: listBodyParts(db),
-			residents: []
+			residents: [],
+			users: db.prepare("SELECT id, full_name, role FROM users WHERE role = 'attending' AND (id = ? OR ? = 'admin') ORDER BY full_name").all(locals.user.id, locals.user.role)
 		};
 	} catch (caught) { error(caught.status || 500, caught.message); }
 }

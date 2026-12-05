@@ -31,6 +31,15 @@ test('each recording must have every role signature for green', () => {
 	assert.equal(studyRowStatus({ recording_count: 1 }), 'unsigned');
 });
 
+test('free reports require attending and typist counts, but not resident signatures', () => {
+	const study = { is_free_report: 1, recording_count: 2, attending_checked_count: 2, typist_checked_count: 2 };
+	assert.equal(studyRowStatus(study), 'signed');
+	assert.equal(studyRowStatus({ ...study, typist_checked_count: 1 }), 'unsigned');
+	assert.equal(studyRowStatus({ ...study, attending_checked_count: 1 }), 'unsigned');
+	assert.equal(studyRowStatus({ ...study, needs_attention: 1 }), 'attention');
+	assert.match(studyStatusHref('?page=3', 'signed', '/free-reports'), /^\/free-reports\?/);
+});
+
 test('status updates reflect attention removal and signature clearing without mutation', () => {
 	const study = { ...signed, needs_attention: true };
 	assert.equal(studyRowStatus(study), 'attention');

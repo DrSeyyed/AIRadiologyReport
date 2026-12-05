@@ -224,9 +224,9 @@
       </div>
     </header>
 
-    {#if !study.is_free_report}<div class="text-sm">
+    <div class="text-sm">
       <TypistSignature {study} {recording} {user} onChanged={onSaved ?? invalidateAll} disabled={state.loading || state.saving || transcribing || !!state.error} />
-    </div>{/if}
+    </div>
 
     <div class="report-toolbar flex flex-wrap items-end gap-2 rounded-box border border-base-content/10 bg-base-200/60 p-2" role="toolbar" aria-label="Report formatting and export">
       <label class="form-control w-52 max-w-full">

@@ -10,7 +10,7 @@ import { queueFreeReportVoice, handleFreeReportMessage } from '../src/lib/server
 import { processVoiceJob, queueVoiceReply } from '../src/lib/server/voice-worker.js';
 import { requestTelegramVoiceDeletion, processTelegramVoiceDeletion } from '../src/lib/server/telegram-voice-deletion.js';
 import { assertStudyAccess, assertStudyRouteAccess } from '../src/lib/server/study-access.js';
-import { getFreeReport, listFreeReports, extractFreeReportDetails, saveFreeReportDetails, freeReportSnapshot } from '../src/lib/server/free-reports.js';
+import { getFreeReport, listFreeReports, extractFreeReportDetails, saveFreeReportDetails, freeReportSnapshot, updateFreeReportStudy } from '../src/lib/server/free-reports.js';
 import { configureRecording, signRecording, assertRecordingReviewers } from '../src/lib/server/recordings.js';
 import { sendStudyMessage, syncStudyMessage } from '../src/lib/server/telegram.js';
 import { deleteStudy } from '../src/lib/server/study-deletion.js';
@@ -140,7 +140,10 @@ test('free reports are visible only to their owner/admin, including orphaned stu
 	assert.throws(() => assertStudyAccess(study, null), { status: 401 });
 	for (const suffix of ['/report', '/audio', '/sign', '/recordings-other'])
 		assert.throws(() => assertStudyRouteAccess(db, attending, id, suffix, 'GET'), { status: 403 });
-	assert.throws(() => assertStudyRouteAccess(db, attending, id, '', 'PATCH'), { status: 403 });
+	assert.doesNotThrow(() => assertStudyRouteAccess(db, attending, id, '', 'PATCH'));
+	assert.doesNotThrow(() => assertStudyRouteAccess(db, attending, id, '/attention', 'PATCH'));
+	for (const suffix of ['/telegram-refresh', '/restore', '/attention'])
+		assert.throws(() => assertStudyRouteAccess(db, attending, id, suffix, 'POST'), { status: 403 });
 	assert.doesNotThrow(() => assertStudyRouteAccess(db, attending, id, '/recordings/[recordingId]/audio', 'GET'));
 	assert.doesNotThrow(() => assertStudyRouteAccess(db, { id: 2, role: 'resident' }, 1, '/report', 'GET'));
 	db.exec('DELETE FROM users WHERE id=3');
@@ -159,6 +162,10 @@ test('extraction only proposes; confirmation atomically matches/creates ordered 
 		generate: async (value) => { prompt = value; return JSON.stringify(proposal()); }
 	});
 	assert.match(prompt, /Available body parts:.*Brain/);
+	assert.match(prompt, /Return all metadata in English/);
+	assert.match(prompt, /Transliterate the dictated patient name into Latin letters/);
+	assert.match(prompt, /description \(always an empty string/);
+	assert.match(prompt, /not findings or a report/);
 	assert.equal(db.prepare('SELECT count(*) n FROM exam_types').get().n, 1);
 	assert.equal(getFreeReport(db, study.id, attending).patient_fullname, study.patient_fullname);
 	result.proposal.examinations.push({ exam_type_id: null, code: 'DUPLICATE-BRAIN', name: 'brain', exam_details: 'right' });
@@ -177,7 +184,7 @@ test('extraction rejects invalid provider output, provider failure and concurren
 	const { db, attached } = fixture(t);
 	const study = await attached();
 	const transcribe = async () => ({ text: 'Synthetic dictation' });
-	for (const raw of ['not json', 'null', JSON.stringify({ ...proposal(), modality_id: 999 }), JSON.stringify({ ...proposal(), examinations: [{ exam_type_id: 999, exam_details: '' }] })])
+	for (const raw of ['not json', 'null', JSON.stringify({ ...proposal(), modality_id: 999 }), JSON.stringify({ ...proposal(), examinations: [{ exam_type_id: 999, exam_details: '' }] }), JSON.stringify({ ...proposal(), patient_fullname: '\u0639\u0644\u06cc' }), JSON.stringify({ ...proposal(), examinations: [{ exam_type_id: 1, exam_details: '\u0686\u067e' }] })])
 		await assert.rejects(extractFreeReportDetails(db, study.id, attending, { transcribe, generate: async () => raw }));
 	await assert.rejects(extractFreeReportDetails(db, study.id, attending, { transcribe, generate: async () => { throw new Error('PRIVATE_PROVIDER_BODY'); } }), (error) => error.status === 502 && !error.message.includes('PRIVATE_'));
 	await assert.rejects(extractFreeReportDetails(db, study.id, attending, { transcribe, generate: async () => {
@@ -218,22 +225,66 @@ test('review snapshots detect same-path report edits and confirmation accepts mu
 	assert.equal(saveFreeReportDetails(db, study.id, attending, input).description, 'First line\nSecond line');
 });
 
-test('standalone reports require only attending signing while resident/typist assignment and signing remain forbidden', async (t) => {
+test('private reports use attending and owner/admin printing confirmation without resident signing or typist access', async (t) => {
 	const { db, attached } = fixture(t);
 	const study = await attached();
 	const rid = study.recordings[0].id;
 	assert.throws(() => configureRecording(db, study.id, rid, { corresponding_resident_id: 2 }), /attending-only/);
 	configureRecording(db, study.id, rid, { modality_id: 1, examinations: [{ exam_type_id: 1 }], corresponding_resident_id: null });
 	db.prepare("UPDATE study_recordings SET text_report_path='synthetic-report.md' WHERE id=?").run(rid);
-	for (const role of ['resident', 'typist']) assert.throws(() => signRecording(db, study.id, rid, admin, role, true), { status: 403 });
+	assert.throws(() => signRecording(db, study.id, rid, admin, 'resident', true), { status: 403 });
+	assert.throws(() => signRecording(db, study.id, rid, attending, 'typist', true), /Attending must sign/);
+	assert.throws(() => signRecording(db, study.id, rid, { id: 5, role: 'typist' }, 'typist', true), { status: 404 });
 	assert.throws(() => signRecording(db, study.id, rid, { id: 4, role: 'attending' }, 'attending', true), { status: 404 });
 	const signed = signRecording(db, study.id, rid, attending, 'attending', true);
 	assert.equal(signed.attending_checked, 1);
 	assert.equal(signed.resident_checked, 0);
+	assert.equal(listFreeReports(db, attending, new URLSearchParams('status=signed')).total, 0);
+	const printed = signRecording(db, study.id, rid, attending, 'typist', true);
+	assert.equal(printed.typist_checked, 1);
+	assert.equal(printed.typist_signed_by_user_id, attending.id);
+	const row = listFreeReports(db, attending, new URLSearchParams('status=signed')).rows[0];
+	assert.equal(row.attending_checked_count, 1);
+	assert.equal(row.typist_checked_count, 1);
+	assert.match(row.source_description, /Brain/);
+	assert.equal(listFreeReports(db, attending, new URLSearchParams('status=unsigned')).total, 0);
 	assert.throws(() => queueFreeReportVoice(db, voice(43, 42), 0), /Unsign/);
 	await assert.rejects(deleteStudy(db, study.id), /Unsign/);
 	assert.throws(() => requestTelegramVoiceDeletion(db, { ...voice(50, 42), voice: undefined, text: '/delete' }), /Unsign/);
 	assert.equal(signRecording(db, study.id, rid, admin, 'attending', false).attending_checked, 0);
+	assert.equal(getFreeReport(db, study.id, attending).recordings[0].typist_checked, 0);
+});
+
+test('shared free-study editing preserves ownership, first-voice time, recording configuration and privacy', async (t) => {
+	const { db, attached } = fixture(t);
+	const study = await attached();
+	const saved = updateFreeReportStudy(db, study.id, attending, { patient_fullname: 'Updated Patient', study_key: 'private-key' });
+	assert.equal(saved.patient_fullname, 'Updated Patient');
+	assert.equal(saved.study_key, 'private-key');
+	assert.equal(saved.free_report_created_at, firstDate);
+	assert.equal(saved.exam_time, study.exam_time);
+	assert.deepEqual(saved.recordings, study.recordings);
+	for (const input of [{ exam_time: '01:00:00' }, { exam_date_jalali: '1405-08-29' }, { corresponding_attending_id: 4 }, { corresponding_resident_id: 2 }, { modality_id: 1 }])
+		assert.throws(() => updateFreeReportStudy(db, study.id, attending, input), /cannot change/);
+	assert.throws(() => updateFreeReportStudy(db, study.id, { id: 4, role: 'attending' }, { patient_fullname: 'Other' }), { status: 404 });
+	assert.throws(() => updateFreeReportStudy(db, study.id, attending, { patient_fullname: '\u0639\u0644\u06cc' }), /English/);
+	db.prepare('UPDATE study_recordings SET attending_checked=1 WHERE study_id=?').run(study.id);
+	assert.throws(() => updateFreeReportStudy(db, study.id, admin, { patient_fullname: 'Locked' }), /Unsign/);
+});
+
+test('free-report list pagination, sorting and attention status keep the owner boundary', async (t) => {
+	const { db, attached } = fixture(t);
+	const study = await attached();
+	queueFreeReportVoice(db, voice(42, null, 400), 0);
+	db.prepare("UPDATE studies SET needs_attention=1,attention_note='More history needed' WHERE id=?").run(study.id);
+	const result = listFreeReports(db, attending, new URLSearchParams('rowcount=10&orderedby=s.patient_fullname&orderdir=ASC&status=attention'));
+	assert.deepEqual(result.rows.map(({ id }) => id), [study.id]);
+	assert.equal(result.rows[0].attention_note, 'More history needed');
+	assert.equal(result.paging.rowcount, 10);
+	assert.equal(result.paging.orderedby, 's.patient_fullname');
+	assert.equal(listFreeReports(db, attending, new URLSearchParams('page=2&rowcount=10')).rows.length, 0);
+	for (const query of ['rowcount=999', 'status=invalid', 'page=0'])
+		assert.throws(() => listFreeReports(db, attending, new URLSearchParams(query)), { status: 400 });
 });
 
 test('standalone recordings run the existing transcription/report pipeline with templates and no resident', async (t) => {
@@ -346,4 +397,32 @@ test('dedicated review API/page authorize access and return explicit validation 
 	assert.throws(() => page.load(event({ id: 2, role: 'resident' })), { status: 403 });
 	assert.throws(() => page.load({ ...event(), url: new URL('http://localhost/free-reports?page=invalid') }), { status: 400 });
 	assert.deepEqual(page.load(event()).rows.map((row) => row.id), [study.id]);
+});
+
+test('shared study PATCH accepts confirmed free-report form data without publishing or changing fixed fields', async (t) => {
+	const { db, attached } = fixture(t);
+	const study = await attached();
+	const saved = saveFreeReportDetails(db, study.id, attending, { snapshot: freeReportSnapshot(study), proposal: proposal() });
+	const api = await importWithDb(t, '../src/routes/api/studies/[id]/+server.js', db);
+	t.mock.method(globalThis, 'fetch', () => assert.fail('Private metadata edits must not publish to Telegram'));
+	const form = {
+		exam_date_jalali: saved.exam_date_jalali, exam_time: saved.exam_time,
+		modality_id: saved.modality_id, corresponding_attending_id: saved.corresponding_attending_id,
+		patient_code: saved.patient_code, patient_fullname: 'Updated Patient', study_key: '',
+		patient_age: null, patient_age_unit: 'Y', patient_gender: 'unknown', dicom_url: null, description: null
+	};
+	const call = (user, body = form) => api.PATCH({ locals: { user }, params: { id: String(study.id) }, request: { json: async () => body } });
+	for (const user of [{ id: 2, role: 'resident' }, { id: 4, role: 'attending' }]) assert.equal((await call(user)).status, 404);
+	assert.equal((await call({ id: 5, role: 'typist' })).status, 403);
+	for (const user of [attending, admin]) {
+		const response = await call(user);
+		assert.equal(response.status, 200);
+		const updated = await response.json();
+		assert.equal(updated.patient_fullname, 'Updated Patient');
+		assert.equal(updated.free_report_created_at, firstDate);
+		assert.deepEqual(updated.recordings, saved.recordings);
+	}
+	assert.equal((await call(attending, { ...form, corresponding_attending_id: 4 })).status, 400);
+	db.prepare('UPDATE study_recordings SET processing=1 WHERE study_id=?').run(study.id);
+	assert.equal((await call(attending)).status, 409);
 });

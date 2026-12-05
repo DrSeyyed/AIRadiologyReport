@@ -4,6 +4,7 @@ import { getDb } from '$lib/server/db';
 import { editStudyMessage } from '$lib/server/telegram.js';
 import { deleteStudy } from '$lib/server/study-deletion.js';
 import { assertStudyAccess } from '$lib/server/study-access.js';
+import { updateFreeReportStudy } from '$lib/server/free-reports.js';
 
 // Optionally fetch one study
 export async function GET({ params, locals }) {
@@ -28,7 +29,7 @@ export async function PATCH({ params, request, locals }) {
 		const current = getStudyDetail(db, id);
 		if (!current) return json({ error: 'Study not found' }, { status: 404 });
 		assertStudyAccess(current, locals.user);
-		if (current.is_free_report) return json({ error: 'Review details on the Free reports page.' }, { status: 403 });
+		if (current.is_free_report) return json(updateFreeReportStudy(db, id, locals.user, body));
 		if (current.disabled) return json({ error: 'This study is disabled.' }, { status: 409 });
 		if (current.recordings.some((recording) => recording.processing))
 			return json({ error: 'A recording is being processed. Try again later.' }, { status: 409 });
@@ -69,7 +70,7 @@ export async function PATCH({ params, request, locals }) {
 		}
 		return json({ ...detail, notification_warning });
 	} catch (error) {
-		return json({ error: error.message || 'Update failed' }, { status: 400 });
+		return json({ error: error.message || 'Update failed' }, { status: error.status || 400 });
 	}
 }
 

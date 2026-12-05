@@ -2,7 +2,7 @@
 	import { page } from '$app/state';
 	import { resolve } from '$app/paths';
 
-	let { paging, position, inline = false } = $props();
+	let { paging, position, inline = false, base = '/studies' } = $props();
 	const preserved = $derived([...page.url.searchParams].filter(([key]) => key !== 'page' && key !== 'rowcount'));
 
 	function changePage(event) {
@@ -13,7 +13,7 @@
 </script>
 
 <nav class="study-pagination" class:inline aria-label={`Study pagination ${position}`}>
-	<form method="GET" action={resolve('/studies')}>
+	<form method="GET" action={resolve(base)}>
 		{#each preserved as [name, value], index (index)}
 			<input type="hidden" {name} {value} />
 		{/each}

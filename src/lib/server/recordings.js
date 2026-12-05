@@ -250,7 +250,7 @@ export function signRecording(db, studyId, recordingId, user, role, checked) {
 		throw recordingError('Invalid signature payload');
 	const study = db.prepare('SELECT * FROM studies WHERE id = ?').get(studyId);
 	assertStudyAccess(study, user);
-	if (study.is_free_report && role !== 'attending') throw recordingError('Free reports require only the attending signature.', 403);
+	if (study.is_free_report && role === 'resident') throw recordingError('Free reports do not use resident signatures.', 403);
 	const admin = user.role === 'admin';
 	const attending = user.role === 'attending' && user.id === study.corresponding_attending_id;
 	const resident = user.role === 'resident' && user.id === recording.corresponding_resident_id;
@@ -277,8 +277,8 @@ export function signRecording(db, studyId, recordingId, user, role, checked) {
 		throw recordingError('Cannot unsign resident after attending has signed.', 409);
 	if (role === 'attending' && checked && !study.is_free_report && !recording.resident_checked)
 		throw recordingError('Resident must sign first.', 409);
-	if (role === 'typist' && checked && (!recording.resident_checked || !recording.attending_checked))
-		throw recordingError('Resident and attending must sign before typist confirmation.', 409);
+	if (role === 'typist' && checked && ((!study.is_free_report && !recording.resident_checked) || !recording.attending_checked))
+		throw recordingError(study.is_free_report ? 'Attending must sign before typist confirmation.' : 'Resident and attending must sign before typist confirmation.', 409);
 	if (checked && recording[`${role}_checked`]) return recording;
 	if (role === 'resident' && !checked && admin)
 		db.prepare(
