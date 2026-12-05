@@ -2,6 +2,7 @@ import { isResidentAttendingDelegate } from '../signature-permissions.js';
 import { getAttendingDelegateIds } from './attending-delegates.js';
 import { recordingExaminations } from '../recording-examinations.js';
 import { assertStudyActive } from './study-state.js';
+import { assertStudyAccess } from './study-access.js';
 
 export function recordingError(message, status = 400) {
 	return Object.assign(new Error(message), { status });
@@ -107,6 +108,7 @@ export function assertRecordingMutable(recording) {
 
 export function assertCanAppendRecordingAudio(db, studyId, recording, user) {
 	assertStudyActive(db, studyId);
+	assertStudyAccess(db.prepare('SELECT is_free_report, free_report_owner_id FROM studies WHERE id = ?').get(studyId), user);
 	assertRecordingMutable(recording);
 	const attendingId = db.prepare('SELECT corresponding_attending_id FROM studies WHERE id = ?').get(studyId)?.corresponding_attending_id;
 	if (!['resident', 'attending'].includes(user?.role) ||
@@ -188,6 +190,8 @@ export function configureRecording(db, studyId, recordingId, input) {
 			? input.corresponding_resident_id
 			: current.corresponding_resident_id;
 	output.corresponding_resident_id = resident == null || resident === '' ? null : Number(resident);
+	if (output.corresponding_resident_id !== null && db.prepare('SELECT is_free_report FROM studies WHERE id = ?').get(studyId)?.is_free_report)
+		throw recordingError('Free reports use attending-only signing; do not assign a resident.');
 	if (
 		current.resident_assignment_locked &&
 		output.corresponding_resident_id !== current.sender_user_id
@@ -218,18 +222,16 @@ export function configureRecording(db, studyId, recordingId, input) {
 }
 
 export function assertRecordingReviewers(db, studyId, recording) {
+	const study = db.prepare('SELECT corresponding_attending_id, is_free_report FROM studies WHERE id = ?').get(studyId);
 	if (
-		!recording.corresponding_resident_id ||
+		!study?.is_free_report && (!recording.corresponding_resident_id ||
 		!db
 			.prepare("SELECT id FROM users WHERE id = ? AND role = 'resident'")
-			.get(recording.corresponding_resident_id)
+			.get(recording.corresponding_resident_id))
 	)
 		throw recordingError(
 			'Select and save a resident for this recording before generating or saving a report.'
 		);
-	const study = db
-		.prepare('SELECT corresponding_attending_id FROM studies WHERE id = ?')
-		.get(studyId);
 	if (
 		!study?.corresponding_attending_id ||
 		!db
@@ -247,6 +249,8 @@ export function signRecording(db, studyId, recordingId, user, role, checked) {
 	if (!['resident', 'attending', 'typist'].includes(role) || typeof checked !== 'boolean')
 		throw recordingError('Invalid signature payload');
 	const study = db.prepare('SELECT * FROM studies WHERE id = ?').get(studyId);
+	assertStudyAccess(study, user);
+	if (study.is_free_report && role !== 'attending') throw recordingError('Free reports require only the attending signature.', 403);
 	const admin = user.role === 'admin';
 	const attending = user.role === 'attending' && user.id === study.corresponding_attending_id;
 	const resident = user.role === 'resident' && user.id === recording.corresponding_resident_id;
@@ -271,7 +275,7 @@ export function signRecording(db, studyId, recordingId, user, role, checked) {
 		throw recordingError('Generate or save a report before signing.', 409);
 	if (role === 'resident' && !checked && recording.attending_checked && !admin)
 		throw recordingError('Cannot unsign resident after attending has signed.', 409);
-	if (role === 'attending' && checked && !recording.resident_checked)
+	if (role === 'attending' && checked && !study.is_free_report && !recording.resident_checked)
 		throw recordingError('Resident must sign first.', 409);
 	if (role === 'typist' && checked && (!recording.resident_checked || !recording.attending_checked))
 		throw recordingError('Resident and attending must sign before typist confirmation.', 409);

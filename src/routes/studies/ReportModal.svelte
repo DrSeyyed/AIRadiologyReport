@@ -25,7 +25,7 @@
 
   const title = $derived(reportTitle(recording));
   const endpoint = $derived(`/api/studies/${study.id}/recordings/${recording.id}/report`);
-  const editable = $derived(!study.disabled && user?.role !== 'typist' && !recording.processing && !recording.resident_checked && !recording.attending_checked && !recording.typist_checked && Boolean(recording.modality_id && recording.exam_type_id && recording.corresponding_resident_id && study.corresponding_attending_id));
+  const editable = $derived(!study.disabled && user?.role !== 'typist' && !recording.processing && !recording.resident_checked && !recording.attending_checked && !recording.typist_checked && Boolean(recording.modality_id && recording.exam_type_id && (study.is_free_report || recording.corresponding_resident_id) && study.corresponding_attending_id));
   const residentSignature = $derived(recording.resident_checked
     ? `Resident signature: ${recording.resident_signer_fullname || 'Unknown signer'}${recording.resident_signed_by_user_id != null && Number(recording.resident_signed_by_user_id) !== Number(recording.corresponding_resident_id) ? ` (on behalf of ${recording.resident_fullname || 'assigned resident'})` : ''}${recording.resident_signed_at ? ` · ${recording.resident_signed_at}` : ''}`
     : 'Resident signature: not signed');
@@ -152,7 +152,7 @@
   const reportContent = $derived({
     title,
     sanitizedBodyHtml: previewHtml,
-    resident: recording.resident_fullname || 'Unassigned',
+    resident: study.is_free_report ? null : recording.resident_fullname || 'Unassigned',
     attending: study.attending_fullname || 'Not assigned',
     font,
     size: fontSize
@@ -214,7 +214,7 @@
       <div class="min-w-0">
         <h3 id="report-title" class="text-lg font-bold">Text Report ? {studyLabel(study)}, recording #{recording.id}</h3>
         <div class="mt-1 flex flex-wrap gap-x-4 gap-y-1 text-xs opacity-80">
-          <span>{residentSignature}</span>
+          {#if !study.is_free_report}<span>{residentSignature}</span>{/if}
           <span>{attendingSignature}</span>
         </div>
       </div>
@@ -224,9 +224,9 @@
       </div>
     </header>
 
-    <div class="text-sm">
+    {#if !study.is_free_report}<div class="text-sm">
       <TypistSignature {study} {recording} {user} onChanged={onSaved ?? invalidateAll} disabled={state.loading || state.saving || transcribing || !!state.error} />
-    </div>
+    </div>{/if}
 
     <div class="report-toolbar flex flex-wrap items-end gap-2 rounded-box border border-base-content/10 bg-base-200/60 p-2" role="toolbar" aria-label="Report formatting and export">
       <label class="form-control w-52 max-w-full">

@@ -37,7 +37,8 @@ export function formattedReport({ title, sanitizedBodyHtml, resident, attending,
 	heading.textContent = title;
 	root.prepend(heading);
 	const names = document.createElement('p');
-	names.append(`Resident: ${resident}`, document.createElement('br'), `Attending: ${attending}`);
+	if (resident != null) names.append(`Resident: ${resident}`, document.createElement('br'));
+	names.append(`Attending: ${attending}`);
 	root.append(names);
 	const typography = reportTypography(font, size);
 	for (const node of [root, ...root.querySelectorAll('*')]) {

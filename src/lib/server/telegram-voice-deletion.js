@@ -5,10 +5,13 @@ import { getApprovedTelegramUser } from './telegram-registration.js';
 import { telegramReplyMessageId } from './telegram-replies.js';
 import { deleteMessage, editStudyMessage } from './telegram.js';
 import { getStudyDetail } from './studies.js';
+import { assertStudyAccess } from './study-access.js';
 
 export function requestTelegramVoiceDeletion(db, message) {
 	const chatId = String(message.chat?.id);
-	if (!process.env.TELEGRAM_CHAT_ID || chatId !== process.env.TELEGRAM_CHAT_ID)
+	const privateChat = message.chat?.type === 'private' && message.from?.is_bot === false &&
+		!message.sender_chat && message.chat.id === message.from.id;
+	if (!privateChat && (!process.env.TELEGRAM_CHAT_ID || chatId !== process.env.TELEGRAM_CHAT_ID))
 		throw recordingError('Use /delete in the study group.', 403);
 	const sender = message.from?.is_bot || message.sender_chat ? null : getApprovedTelegramUser(db, message.from?.id);
 	if (!sender || !['resident', 'attending'].includes(sender.role))
@@ -23,6 +26,9 @@ export function requestTelegramVoiceDeletion(db, message) {
 		}
 		const job = db.prepare('SELECT * FROM pending_voice WHERE chat_id = ? AND reply_message_id = ?').get(chatId, messageId);
 		if (!job) throw recordingError('No linked voice or audio was found.', 404);
+		const study = db.prepare('SELECT is_free_report, free_report_owner_id FROM studies WHERE id = ?').get(job.study_id);
+		assertStudyAccess(study, sender);
+		if (privateChat && !study.is_free_report) throw recordingError('No linked free report was found.', 404);
 		if (job.sender_user_id !== sender.id) throw recordingError('You can only delete your own audio.', 403);
 		assertStudyActive(db, job.study_id);
 		let root = job;
@@ -80,9 +86,9 @@ export async function processTelegramVoiceDeletion(db, {
 	chatId = process.env.TELEGRAM_CHAT_ID,
 	messageId = null
 } = {}) {
-	const job = db.prepare(`SELECT * FROM telegram_voice_deletions WHERE chat_id = ? AND retry_at <= ?
+	const job = db.prepare(`SELECT * FROM telegram_voice_deletions WHERE (? IS NULL OR chat_id = ?) AND retry_at <= ?
 		AND (? IS NULL OR message_id = ?) AND (telegram_deleted = 0 OR files_deleted = 0 OR refreshed = 0)
-		ORDER BY message_id LIMIT 1`).get(String(chatId), now, messageId, messageId);
+		ORDER BY retry_at, message_id LIMIT 1`).get(chatId === null ? null : String(chatId), String(chatId), now, messageId, messageId);
 	if (!job) {
 		return messageId !== null && Boolean(db.prepare(`SELECT 1 FROM telegram_voice_deletions
 			WHERE chat_id = ? AND message_id = ? AND telegram_deleted = 1 AND files_deleted = 1 AND refreshed = 1`).get(String(chatId), messageId));
@@ -109,7 +115,7 @@ export async function processTelegramVoiceDeletion(db, {
 	if (!job.refreshed) {
 		await attempt(async () => {
 			const study = getStudyDetail(db, job.study_id);
-			if (study) await refresh(study, job.chat_id);
+			if (study && !study.is_free_report) await refresh(study, job.chat_id);
 			mark('UPDATE telegram_voice_deletions SET refreshed = 1 WHERE chat_id = ? AND message_id = ?');
 		});
 	}

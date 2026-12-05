@@ -29,7 +29,7 @@
 	const configured = $derived(Boolean(recording.modality_id && recording.exam_type_id));
 	const assigned = $derived(Boolean(recording.corresponding_resident_id));
 	const hasAttending = $derived(Boolean(study.corresponding_attending_id));
-	const ready = $derived(configured && assigned && hasAttending);
+	const ready = $derived(configured && (study.is_free_report || assigned) && hasAttending);
 	const residentSigned = $derived(Boolean(recording.resident_checked));
 	const attendingSigned = $derived(Boolean(recording.attending_checked));
 	const signed = $derived(residentSigned || attendingSigned || Boolean(recording.typist_checked));
@@ -40,7 +40,7 @@
 	const matchingAttending = $derived(user?.role === 'attending' && hasAttending && Number(user.id) === Number(study.corresponding_attending_id));
 	const assignedResident = $derived(user?.role === 'resident' && assigned && Number(user.id) === Number(recording.corresponding_resident_id));
 	const canResident = $derived(!study.disabled && (admin || matchingAttending || assignedResident) && (admin || !attendingSigned));
-	const canAttending = $derived(!study.disabled && (admin || matchingAttending || isResidentAttendingDelegate(user, recording, study)) && (attendingSigned || residentSigned));
+	const canAttending = $derived(!study.disabled && (admin || matchingAttending || isResidentAttendingDelegate(user, recording, study)) && (study.is_free_report || attendingSigned || residentSigned));
 	const residentOverride = $derived(recording.resident_signed_by_user_id != null && Number(recording.resident_signed_by_user_id) !== Number(recording.corresponding_resident_id));
 	const endpoint = $derived(`/api/studies/${study.id}/recordings/${recording.id}`);
 	let templateStatus = $state('');
@@ -160,7 +160,7 @@
 	}
 
 	function sign(role, checked, input) {
-		if (working || (role === 'resident' ? !canResident : !canAttending) || (checked && (dirty || !ready || !recording.text_report_path || (role === 'attending' && !residentSigned)))) {
+		if (working || (role === 'resident' ? !canResident : !canAttending) || (checked && (dirty || !ready || !recording.text_report_path || (role === 'attending' && !study.is_free_report && !residentSigned)))) {
 			input.checked = !checked;
 			return;
 		}
@@ -191,6 +191,7 @@
 		{#if recording.audio_parts?.length > 1}<p class="text-sm">All voice parts are included when you click Transcribe &amp; Generate. Attaching audio does not change the saved report.</p>{/if}
 	{:else}<p>No audio available.</p>{/if}
 	<fieldset disabled={readOnly || working || signed} class="configuration-fields grid min-w-0 gap-3 md:grid-cols-3" oninput={() => (error = '')} onchange={() => (error = '')}>
+		{#if !study.is_free_report}
 		<label class="form-control min-w-0">
 			<span class="label-text">Recording resident (required for reports)</span>
 			<select class="select select-bordered" bind:value={resident} disabled={assignmentLocked}>
@@ -201,6 +202,7 @@
 				{#each residents as option (option.id)}<option value={String(option.id)}>{option.full_name}</option>{/each}
 			</select>
 		</label>
+		{/if}
 		<SearchableSelect label="Modality (required)" options={modalities} bind:value={modality} emptyLabel="Select modality" />
 		<SearchableSelect label="Add examination / body part" options={examTypes} emptyLabel="Select examination including contrast" resetOnSelect onSelect={(id) => {
 			if (id) examinations = [...examinations, { id, details: '', key: nextExaminationKey++ }];
@@ -239,12 +241,12 @@
 	{/if}
 	<p class="text-sm opacity-70">Configuration changes clear this recording's report and signatures.</p>
 	{#if assignmentLocked}<p class="text-sm">Resident locked to Telegram sender: {recording.sender_fullname || recording.resident_fullname || 'assigned resident'}.</p>{/if}
-	{#if !assigned}<p class="text-sm">Select and save a resident before creating a report.</p>{/if}
+	{#if !study.is_free_report && !assigned}<p class="text-sm">Select and save a resident before creating a report.</p>{/if}
 	{#if !hasAttending}<p class="text-sm text-warning">A study attending is required. {#if !readOnly}<button class="btn btn-xs btn-outline" disabled={working || !onEditStudy} onclick={onEditStudy}>Edit study to assign attending</button>{/if}</p>{/if}
 	{#if study.disabled}<p class="text-sm text-error">Disabled study: read-only. Telegram voice replies are not processed.</p>
 	{:else if readOnly}<p class="text-sm">Typist access: read-only except for printing confirmation.</p>{/if}
 	{#if !configured}<p class="text-sm">Select and save modality and examination before creating a report.</p>{/if}
-	{#if signed}<p class="text-sm">Signed report: withdraw printing confirmation, then attending and resident signatures before making changes.</p>{/if}
+	{#if signed}<p class="text-sm">{study.is_free_report ? 'Signed report: withdraw the attending signature before making changes.' : 'Signed report: withdraw printing confirmation, then attending and resident signatures before making changes.'}</p>{/if}
 	{#if error}<div class="alert alert-error" role="alert">{error}</div>{/if}
 	<div class="flex flex-wrap items-center gap-3">
 		{#if !readOnly}
@@ -253,18 +255,18 @@
 		{/if}
 		{#if dirty}<span class="text-sm">Unsaved configuration</span>{/if}
 		<button class="btn btn-sm btn-outline" disabled={(readOnly && !recording.text_report_path) || (!signed && !working && dirty) || (!recording.text_report_path && (working || signed || !ready || dirty))} onclick={() => { error = ''; onReport(recording); }}>{recording.text_report_path ? readOnly || signed || working || !ready ? 'View / print report' : 'Edit / preview / print report' : 'New report'}</button>
-		<label class="flex items-center gap-2 text-sm">
+		{#if !study.is_free_report}<label class="flex items-center gap-2 text-sm">
 			<input type="checkbox" class="checkbox checkbox-sm" checked={residentSigned} disabled={working || (!residentSigned && (dirty || !ready || !recording.text_report_path)) || !canResident} onchange={(event) => sign('resident', event.currentTarget.checked, event.currentTarget)} />Resident signed — {recording.resident_fullname || 'Unassigned'}
-		</label>
+		</label>{/if}
 		<label class="flex items-center gap-2 text-sm">
-			<input type="checkbox" class="checkbox checkbox-sm" checked={attendingSigned} disabled={working || (!attendingSigned && (dirty || !ready || !recording.text_report_path || !residentSigned)) || !canAttending} onchange={(event) => sign('attending', event.currentTarget.checked, event.currentTarget)} />Attending signed
+			<input type="checkbox" class="checkbox checkbox-sm" checked={attendingSigned} disabled={working || (!attendingSigned && (dirty || !ready || !recording.text_report_path || (!study.is_free_report && !residentSigned))) || !canAttending} onchange={(event) => sign('attending', event.currentTarget.checked, event.currentTarget)} />Attending signed
 		</label>
 	</div>
 	<TranscriptionPreview {study} {recording} {user} disabled={busy} bind:busy={transcribing} />
-	<TypistSignature {study} {recording} {user} {onChanged} disabled={working} />
+	{#if !study.is_free_report}<TypistSignature {study} {recording} {user} {onChanged} disabled={working} />{/if}
 	{#if residentSigned}<p class="text-sm">Resident signature by {recording.resident_signer_fullname || 'Unknown signer'}{#if residentOverride} (on behalf of {recording.resident_fullname || 'assigned resident'}){/if}{#if recording.resident_signed_at} · {recording.resident_signed_at}{/if}</p>{/if}
 	{#if attendingSigned}<p class="text-sm">Attending signature by {recording.attending_signer_fullname || 'Unknown signer'}{#if recording.attending_signed_at} · {recording.attending_signed_at}{/if}</p>{/if}
-	{#if !residentSigned}<p class="text-xs opacity-70">Resident signing: assigned resident, study attending or administrator. Attending approval requires the resident signature.</p>{/if}
+	{#if !study.is_free_report && !residentSigned}<p class="text-xs opacity-70">Resident signing: assigned resident, study attending or administrator. Attending approval requires the resident signature.</p>{/if}
 </div>
 
 <style>

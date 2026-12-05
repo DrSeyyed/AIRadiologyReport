@@ -7,6 +7,7 @@ import { getApprovedTelegramUser } from './telegram-registration.js';
 import { trackStudyReply, telegramReplyMessageId } from './telegram-replies.js';
 import { processTelegramVoiceDeletion } from './telegram-voice-deletion.js';
 import { telegramDiagnostic, telegramErrorDetails } from './telegram-diagnostics.js';
+import { assertStudyAccess } from './study-access.js';
 import fs from 'node:fs';
 import path from 'node:path';
 
@@ -55,13 +56,16 @@ export function queueVoiceReply(db, message, now = Math.floor(Date.now() / 1000)
 			event = 'voice_duplicate';
 			return true;
 		}
-		const study = db.prepare('SELECT id FROM studies WHERE telegram_message_id IN (?, ?)').get(String(replyId), `${replyId}.0`);
+		const study = message.chat.type === 'private' ? null : db.prepare('SELECT id FROM studies WHERE is_free_report = 0 AND telegram_message_id IN (?, ?)').get(String(replyId), `${replyId}.0`);
 		const parent = study ? null : db.prepare('SELECT * FROM pending_voice WHERE chat_id = ? AND reply_message_id = ?').get(chatId, replyId);
 		if (!study && !parent) {
 			reason = 'unknown_reply';
 			return false;
 		}
 		context.studyId = study?.id || parent.study_id;
+		const targetStudy = db.prepare('SELECT is_free_report, free_report_owner_id FROM studies WHERE id = ?').get(context.studyId);
+		assertStudyAccess(targetStudy, sender);
+		if (message.chat.type === 'private' && !targetStudy.is_free_report) throw recordingError('No linked free report was found.', 404);
 		assertStudyActive(db, study?.id || parent.study_id);
 		if (parent) {
 			const { root, recording } = voiceTarget(db, parent);
@@ -113,6 +117,7 @@ export async function processVoiceJob(
 	let attached = false;
 	try {
 		assertStudyActive(db, job.study_id);
+		assertStudyAccess(db.prepare('SELECT is_free_report, free_report_owner_id FROM studies WHERE id = ?').get(job.study_id), sender || { role: 'legacy' });
 		const existing = db.prepare('SELECT recording_id FROM recording_audio_parts WHERE telegram_voice_job_id = ?').get(job.id)
 			|| db.prepare('SELECT id AS recording_id FROM study_recordings WHERE telegram_voice_job_id = ?').get(job.id);
 		if (existing) {
@@ -158,6 +163,7 @@ export async function processVoiceJob(
 				sender = account && getApprovedTelegramUser(db, account.telegram_user_id);
 				if (!sender) throw recordingError('Sender is no longer approved.', 403);
 			}
+			assertStudyAccess(db.prepare('SELECT is_free_report, free_report_owner_id FROM studies WHERE id = ?').get(job.study_id), sender || { role: 'legacy' });
 			const recording = target
 				? appendRecordingAudio(db, job.study_id, target.id, savedPath, job.id, sender)
 				: appendRecording(db, job.study_id, savedPath, {
@@ -199,12 +205,12 @@ export function startVoiceWorker(getDb) {
 	if (worker) return;
 	let busy = false;
 	worker = setInterval(async () => {
-		if (busy || !process.env.TELEGRAM_BOT_TOKEN || !process.env.TELEGRAM_CHAT_ID) return;
+		if (busy || !process.env.TELEGRAM_BOT_TOKEN) return;
 		busy = true;
 		try {
 			await runBackgroundTask(async () => {
 				const db = getDb();
-				await processTelegramVoiceDeletion(db);
+				await processTelegramVoiceDeletion(db, { chatId: null });
 				await processVoiceJob(db);
 			});
 		} catch (error) {

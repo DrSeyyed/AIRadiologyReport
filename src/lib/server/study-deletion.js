@@ -44,6 +44,8 @@ export async function deleteStudy(db, studyId, confirmation = {}, remove = delet
 		const detail = db.transaction(() => {
 			const study = getStudyDetail(db, studyId);
 			if (!study) throw Object.assign(new Error('Study not found'), { status: 404 });
+			if (study.is_free_report && study.recordings.some((recording) => recording.attending_checked))
+				throw Object.assign(new Error('Unsign the free report before deleting its study or audio.'), { status: 409 });
 			if (study.recordings.some(r => r.processing) || study.telegram_send_started_at > Math.floor(Date.now() / 1000) - 60)
 				throw Object.assign(new Error('A recording or Telegram notification is being processed. Try again later.'), { status: 409 });
 			const count = telegramVoiceCount(db, studyId);

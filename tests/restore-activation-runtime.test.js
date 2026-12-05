@@ -383,6 +383,7 @@ test('server hooks gate normal requests and require the private startup health t
 			let body;
 			const access = `globalThis[${JSON.stringify(key)}]`;
 			if (specifier === '$app/environment') body = 'export const building=true;';
+			else if (specifier === '$lib/server/study-access.js') return `from ${JSON.stringify(new URL('../src/lib/server/study-access.js', import.meta.url).href)}`;
 			else if (specifier === '$lib/server/auth') body = `export function getSession(){${access}.auth++;return ${access}.role?{user:{id:1,role:${access}.role},session:{}}:null;}`;
 			else if (specifier === '$lib/server/db') body = `export function getDb(){${access}.queries++;return {prepare:()=>({get:()=>({})})};}`;
 			else if (specifier === '$lib/server/restore-activation-runtime.js') body = `export const restoreActivation={maintenance:()=>${access}.maintenance,request:async(fn)=>{${access}.requests++;return fn();}};`;

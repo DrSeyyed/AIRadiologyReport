@@ -110,6 +110,30 @@ test('webhook authenticates and gates maintenance before accessing statistics or
 	assert.deepEqual(sends, []);
 });
 
+test('private voice webhook creates/extends a free study only for an approved attending and never for edits or maintenance', async (t) => {
+	const { db, state, sends, invoke, message } = await fixture(t);
+	t.mock.method(console, 'info', () => {});
+	db.exec(`INSERT INTO users(id,full_name,role,telegram_user_id) VALUES(2,'Synthetic attending','attending','202');
+		INSERT INTO telegram_registrations(telegram_user_id,user_id,role,step) VALUES('202',2,'attending','approved');`);
+	const voice = { ...message('', 202), date: 1795081290, voice: { file_id: 'synthetic-audio' } };
+	assert.equal((await invoke({ edited_message: voice })).status, 200);
+	assert.equal(db.prepare('SELECT count(*) n FROM studies').get().n, 0);
+	state.maintenance = true;
+	assert.equal((await invoke({ message: voice })).status, 200);
+	assert.equal(db.prepare('SELECT count(*) n FROM studies').get().n, 0);
+	state.maintenance = false;
+	assert.equal((await invoke({ message: { ...voice, chat: { id: 101, type: 'private' }, from: { id: 101, is_bot: false } } })).status, 200);
+	assert.match(sends.at(-1).text, /approved attendings only/);
+	assert.equal((await invoke({ message: voice })).status, 200);
+	assert.match(sends.at(-1).text, /Free report #1 created/);
+	assert.equal((await invoke({ message: voice })).status, 200);
+	assert.equal((await invoke({ message: { ...voice, message_id: 12, reply_to_message: { message_id: 11 } } })).status, 200);
+	assert.equal(db.prepare('SELECT count(*) n FROM studies').get().n, 1);
+	assert.deepEqual(db.prepare('SELECT is_free_report,free_report_owner_id FROM studies').get(), { is_free_report: 1, free_report_owner_id: 2 });
+	assert.equal(db.prepare('SELECT count(*) n FROM pending_voice').get().n, 2);
+	assert.deepEqual(state.groups, []);
+});
+
 test('private statistics retain permissions and unknown commands show menu guidance without starting registration', async (t) => {
 	const { db, state, sends, invoke, message } = await fixture(t);
 	assert.equal((await invoke({ message: message() })).status, 200);

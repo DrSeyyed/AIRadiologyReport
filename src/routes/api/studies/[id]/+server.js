@@ -3,6 +3,7 @@ import { json } from '@sveltejs/kit';
 import { getDb } from '$lib/server/db';
 import { editStudyMessage } from '$lib/server/telegram.js';
 import { deleteStudy } from '$lib/server/study-deletion.js';
+import { assertStudyAccess } from '$lib/server/study-access.js';
 
 // Optionally fetch one study
 export async function GET({ params, locals }) {
@@ -11,8 +12,10 @@ export async function GET({ params, locals }) {
 	const id = Number(params.id);
 	const row = getStudyDetail(db, id);
 	if (!row) return new Response(JSON.stringify({ error: 'Not found' }), { status: 404 });
+	try { assertStudyAccess(row, locals.user); }
+	catch (error) { return json({ error: error.message }, { status: error.status }); }
 
-	return json(row);
+	return json(row, { headers: { 'Cache-Control': 'private, no-store' } });
 }
 
 export async function PATCH({ params, request, locals }) {
@@ -24,6 +27,8 @@ export async function PATCH({ params, request, locals }) {
 		const body = await request.json();
 		const current = getStudyDetail(db, id);
 		if (!current) return json({ error: 'Study not found' }, { status: 404 });
+		assertStudyAccess(current, locals.user);
+		if (current.is_free_report) return json({ error: 'Review details on the Free reports page.' }, { status: 403 });
 		if (current.disabled) return json({ error: 'This study is disabled.' }, { status: 409 });
 		if (current.recordings.some((recording) => recording.processing))
 			return json({ error: 'A recording is being processed. Try again later.' }, { status: 409 });
@@ -75,6 +80,7 @@ export async function DELETE({ params, request, locals }) {
 		return json({ error: 'Invalid study ID' }, { status: 400 });
 	const confirmation = await request.json().catch(() => ({}));
 	try {
+		assertStudyAccess(getStudyDetail(getDb(), Number(params.id)), locals.user);
 		return json(await deleteStudy(getDb(), Number(params.id), confirmation || {}));
 	} catch (error) {
 		return json({ error: error.message || 'Delete failed' }, { status: error.status || 500 });

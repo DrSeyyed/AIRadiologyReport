@@ -17,14 +17,14 @@ export function queueTelegramStudyRefresh(db, studyId = null, filters = {}, now 
 		throw Object.assign(new Error('Configure TELEGRAM_BOT_TOKEN and TELEGRAM_CHAT_ID first.'), { status: 503 });
 	const range = studyId === null ? telegramRefreshDateRange(filters, now) : null;
 	return db.transaction(() => {
-		if (studyId !== null && !db.prepare('SELECT 1 FROM studies WHERE id = ?').get(studyId))
+		if (studyId !== null && !db.prepare('SELECT 1 FROM studies WHERE id = ? AND is_free_report = 0').get(studyId))
 			throw Object.assign(new Error('Study not found'), { status: 404 });
 		const current = telegramRefreshStatus(db);
 		if (studyId !== null && db.prepare("SELECT 1 FROM telegram_study_refresh WHERE study_id = ? AND status = 'pending'").get(studyId))
 			return { ...current, queued: 0, already_running: true };
 		if (studyId === null && !current.pending) db.prepare('DELETE FROM telegram_study_refresh').run();
 		else if (studyId !== null) db.prepare('DELETE FROM telegram_study_refresh WHERE study_id = ?').run(studyId);
-		const conditions = [];
+		const conditions = ['is_free_report = 0'];
 		const values = [process.env.TELEGRAM_CHAT_ID];
 		if (studyId !== null) {
 			conditions.push('id = ?');
@@ -72,7 +72,7 @@ export async function processTelegramStudyRefresh(db, edit = editStudyMessage, n
 		.run(status, message, job.study_id, token);
 	try {
 		const study = getStudyDetail(db, job.study_id);
-		if (!study || (study.telegram_message_id ?? '') !== job.message_id || process.env.TELEGRAM_CHAT_ID !== job.chat_id) {
+		if (!study || study.is_free_report || (study.telegram_message_id ?? '') !== job.message_id || process.env.TELEGRAM_CHAT_ID !== job.chat_id) {
 			finish('skipped', 'Study message or configured group changed.');
 			return true;
 		}

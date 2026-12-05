@@ -40,7 +40,7 @@ export async function GET({ url, locals }) {
     LEFT JOIN exam_types e ON e.id = s.exam_type_id
     LEFT JOIN users ur ON ur.id = s.corresponding_resident_id
     LEFT JOIN users ua ON ua.id = s.corresponding_attending_id
-    WHERE 1=1
+    WHERE s.is_free_report = 0
   `;
 
 	const params = [];

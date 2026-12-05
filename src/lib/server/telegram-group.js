@@ -21,7 +21,7 @@ export async function handleTelegramGroupMessage(db, message, {
 		return ignore('wrong_group');
 	if (['forum_topic_created', 'forum_topic_edited', 'forum_topic_closed', 'forum_topic_reopened',
 		'general_forum_topic_hidden', 'general_forum_topic_unhidden'].some((key) => message[key])) return ignore('service_message');
-	const studyPost = db.prepare('SELECT id FROM studies WHERE telegram_message_id IN (?, ?)')
+	const studyPost = db.prepare('SELECT id FROM studies WHERE is_free_report = 0 AND telegram_message_id IN (?, ?)')
 		.get(String(message.message_id), `${message.message_id}.0`);
 	if (studyPost) return ignore('study_post');
 	const command = message.entities?.find((entity) => entity.type === 'bot_command' && entity.offset === 0);

@@ -1,4 +1,5 @@
 const titles = new Map([
+	['/free-reports', 'Free reports'],
 	['/account', 'Account'],
 	['/statistics', 'Study statistics'],
 	['/pathology-search', 'Pathology search'],

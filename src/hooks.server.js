@@ -10,6 +10,7 @@ import { restoreActivation } from '$lib/server/restore-activation-runtime.js';
 import { siteMaintenanceStatus } from '$lib/server/site-maintenance.js';
 import { maintenanceResponse } from '$lib/server/maintenance-response.js';
 import { applyIntegrationSettings } from '$lib/server/integration-settings.js';
+import { assertStudyRouteAccess } from '$lib/server/study-access.js';
 
 import { setGlobalDispatcher, ProxyAgent } from 'undici';
 
@@ -63,6 +64,15 @@ export const handle = async ({ event, resolve }) => {
     if (maintenance.enabled && event.locals.user?.role !== 'admin' &&
       !['/login', '/logout'].includes(event.url.pathname))
       return maintenanceResponse(event.request);
+
+    if (event.route?.id?.startsWith('/api/studies/[id]')) {
+      try {
+        const suffix = event.route.id.slice('/api/studies/[id]'.length);
+        assertStudyRouteAccess(getDb(), event.locals.user, Number(event.params.id), suffix, event.request.method);
+      } catch (error) {
+        return Response.json({ error: error.message }, { status: error.status || 500 });
+      }
+    }
 
     // Continue
     return resolve(event);

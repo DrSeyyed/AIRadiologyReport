@@ -4,11 +4,12 @@
 	let text = $state('');
 	let error = $state('');
 	let controller;
+	const allowed = $derived(user?.role === 'admin' || (study.is_free_report && user?.role === 'attending'));
 	const unavailable = $derived(disabled || Boolean(study.disabled) || Boolean(recording.processing) || !(recording.audio_parts?.length || recording.audio_report_path));
 	onDestroy(() => controller?.abort());
 
 	async function transcribe() {
-		if (user?.role !== 'admin' || busy || unavailable) return;
+		if (!allowed || busy || unavailable) return;
 		busy = true;
 		error = '';
 		text = '';
@@ -28,7 +29,7 @@
 	}
 </script>
 
-{#if user?.role === 'admin'}
+{#if allowed}
 	<section class="space-y-2" aria-label="Transcription preview" aria-busy={busy}>
 		<button class="btn btn-sm btn-outline" disabled={busy || unavailable} onclick={transcribe}>{busy ? 'Transcribing…' : 'Transcribe only'}</button>
 		{#if busy}<p class="text-sm" role="status">Transcribing audio without generating or changing the report…</p>{/if}

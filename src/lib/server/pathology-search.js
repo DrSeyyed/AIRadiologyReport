@@ -11,7 +11,7 @@ const sourceModality = "upper(trim(COALESCE(NULLIF(trim(s.source_modality), ''),
 export function pathologyModalities(db) {
 	return db.prepare(`SELECT DISTINCT ${sourceModality} AS modality
 		FROM studies s LEFT JOIN modalities m ON m.id = s.modality_id
-		WHERE ${sourceModality} != '' ORDER BY modality`).all().map((row) => row.modality);
+		WHERE s.is_free_report = 0 AND ${sourceModality} != '' ORDER BY modality`).all().map((row) => row.modality);
 }
 function failure(message, status = 400) {
 	return Object.assign(new Error(message), { status });
@@ -89,7 +89,7 @@ export async function searchPathologyReports(db, user, params, { now = new Date(
 		s.exam_date_jalali, s.exam_time, ${sourceModality} AS source_modality, s.disabled
 		FROM study_recordings r JOIN studies s ON s.id = r.study_id
 		LEFT JOIN modalities m ON m.id = s.modality_id
-		WHERE r.id < ? AND trim(COALESCE(r.text_report_path, '')) != ''${conditions}
+		WHERE s.is_free_report = 0 AND r.id < ? AND trim(COALESCE(r.text_report_path, '')) != ''${conditions}
 		ORDER BY r.id DESC LIMIT 20`);
 	let cursor = Number.MAX_SAFE_INTEGER;
 	while (true) {

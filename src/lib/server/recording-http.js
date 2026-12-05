@@ -17,12 +17,11 @@ import { syncStudyMessage } from './telegram.js';
 import { readFileSync, writeFileSync, existsSync, mkdirSync, unlinkSync } from 'node:fs';
 import { join, extname } from 'node:path';
 import { randomUUID } from 'node:crypto';
+import { assertStudyAccess } from './study-access.js';
 
 function handler(action, requireRecording = true, allowTypist = false, adminOnly = false) {
 	return async (event) => {
 		if (!event.locals.user) return json({ error: 'Unauthorized' }, { status: 401 });
-		if (adminOnly && event.locals.user.role !== 'admin')
-			return json({ error: 'Forbidden' }, { status: 403 });
 		if (event.locals.user.role === 'typist' && !allowTypist)
 			return json(
 				{ error: 'Typists may only view reports and change the typist signature.' },
@@ -39,7 +38,9 @@ function handler(action, requireRecording = true, allowTypist = false, adminOnly
 				throw recordingError('Invalid study or recording ID');
 			const db = getDb();
 			const study = getStudyDetail(db, studyId);
-			if (!study) throw recordingError('Study not found', 404);
+			assertStudyAccess(study, event.locals.user);
+			if (adminOnly && event.locals.user.role !== 'admin' && !study.is_free_report)
+				throw recordingError('Forbidden', 403);
 			const recording = requireRecording ? getRecording(db, studyId, recordingId) : null;
 			if (requireRecording && !recording) throw recordingError('Recording not found', 404);
 			return await action({ ...event, db, studyId, recordingId, study, recording });

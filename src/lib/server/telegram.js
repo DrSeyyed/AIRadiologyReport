@@ -182,6 +182,7 @@ export async function getStudyGroupInviteLink() {
 }
 
 export async function sendStudyMessage(study, chat_id) {
+	assert(!study?.is_free_report, 'Free reports cannot be published to a study group.');
 	chat_id = chat_id ?? getChatID();
 	assert(chat_id, 'chat_id is required (set TELEGRAM_CHAT_ID or pass explicitly)');
 	const text = buildStudyMessage(study);
@@ -196,6 +197,7 @@ export async function sendStudyMessage(study, chat_id) {
 }
 
 export async function editStudyMessage(study, chat_id) {
+	if (study?.is_free_report) return false;
 	chat_id = chat_id ?? getChatID();
 	let message_id = study.telegram_message_id;
 	assert(chat_id, 'chat_id is required');
@@ -216,7 +218,7 @@ export async function editStudyMessage(study, chat_id) {
 }
 
 export async function syncStudyMessage(study) {
-	if (!study?.telegram_message_id) return false;
+	if (study?.is_free_report || !study?.telegram_message_id) return false;
 	try {
 		await editStudyMessage(study);
 		return true;

@@ -12,7 +12,7 @@ export async function processStudyNotification(
 		.get(now);
 	if (!job) return false;
 	const study = getStudyDetail(db, job.study_id);
-	if (!study || study.disabled || study.telegram_message_id) {
+	if (!study || study.is_free_report || study.disabled || study.telegram_message_id) {
 		db.prepare('DELETE FROM pending_telegram WHERE study_id = ?').run(job.study_id);
 		return true;
 	}

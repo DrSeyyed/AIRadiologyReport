@@ -88,6 +88,8 @@ const help = [
 	'/stats — Your study summary for the last 7 days',
 	'/stats today | 3d | week | month | year',
 	'/stats YYYY-MM-DD YYYY-MM-DD — Inclusive Jalali examination dates',
+	'/delete — Reply to your own free-report voice to remove it (unsigned reports only)',
+	'Approved attendings: send a private voice/audio to start a standalone study in Free reports. Reply to that voice to append audio. Review extracted details and generate/sign the report on the website. Normal AI provider charges apply.',
 	'',
 	'Registration: full name → role → website username → unique website password → administrator approval. Drafts expire after 30 minutes of inactivity.',
 	'Use a unique website password, never your Telegram password or login code. Password messages are deleted where Telegram permits; private bot chats are not end-to-end encrypted.',

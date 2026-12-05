@@ -56,7 +56,7 @@ export function saveStudyFavorite(db, userId, studyId, categoryIds) {
 		throw failure('Select valid favorite categories.');
 	const ids = [...new Set(categoryIds)];
 	return db.transaction(() => {
-		if (!db.prepare('SELECT id FROM studies WHERE id = ?').get(studyId))
+		if (!db.prepare('SELECT id FROM studies WHERE id = ? AND is_free_report = 0').get(studyId))
 			throw failure('Study not found.', 404);
 		for (const id of ids) requireCategory(db, userId, id);
 		db.prepare('INSERT OR IGNORE INTO study_favorites(user_id, study_id) VALUES (?, ?)').run(userId, studyId);

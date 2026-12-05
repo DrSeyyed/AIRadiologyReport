@@ -13,6 +13,7 @@ import {
 import { createMaintenanceTelegramResponder } from '$lib/server/maintenance-telegram.js';
 import { telegramDiagnostic, telegramErrorDetails } from '$lib/server/telegram-diagnostics.js';
 import { telegramReplyMessageId } from '$lib/server/telegram-replies.js';
+import { handleFreeReportMessage } from '$lib/server/free-report-telegram.js';
 
 const respondDuringMaintenance = createMaintenanceTelegramResponder();
 
@@ -61,7 +62,7 @@ export const POST = async ({ request }) => {
 		stage = msg.chat?.type === 'private' ? 'private' : 'group';
 		const db = getDb();
 		if (msg.chat?.type === 'private') {
-			if (update.message && isTelegramPrivateMessage(msg) && !await handleTelegramPrivateMenu(db, update))
+			if (update.message && isTelegramPrivateMessage(msg) && !await handleFreeReportMessage(db, msg) && !await handleTelegramPrivateMenu(db, update))
 				await handleTelegramRegistration(db, msg);
 			return acknowledge();
 		}

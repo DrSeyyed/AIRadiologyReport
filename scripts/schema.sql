@@ -199,8 +199,18 @@ CREATE TABLE
     attention_note TEXT NOT NULL DEFAULT '' CHECK (length(attention_note) <= 300),
     telegram_message_id TEXT,
     disabled INTEGER NOT NULL DEFAULT 0 CHECK (disabled IN (0, 1)),
-    telegram_send_started_at INTEGER
+    telegram_send_started_at INTEGER,
+    is_free_report INTEGER NOT NULL DEFAULT 0 CHECK (is_free_report IN (0, 1)),
+    free_report_owner_id INTEGER REFERENCES users(id) ON DELETE SET NULL,
+    free_report_created_at INTEGER
   );
+
+CREATE TABLE IF NOT EXISTS free_report_origins (
+  chat_id TEXT NOT NULL,
+  message_id INTEGER NOT NULL,
+  study_id INTEGER REFERENCES studies(id) ON DELETE SET NULL,
+  PRIMARY KEY (chat_id, message_id)
+);
 
 CREATE TABLE IF NOT EXISTS study_favorites (
   user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,

@@ -116,6 +116,10 @@ export function initializeSchema(db, schema, { resetTestStudies = false } = {}) 
 				(SELECT 1 FROM recording_examinations e WHERE e.recording_id = r.id)`);
 			addColumn('studies', 'disabled', 'INTEGER NOT NULL DEFAULT 0 CHECK (disabled IN (0, 1))');
 			addColumn('studies', 'telegram_send_started_at', 'INTEGER');
+			addColumn('studies', 'is_free_report', 'INTEGER NOT NULL DEFAULT 0 CHECK (is_free_report IN (0, 1))');
+			addColumn('studies', 'free_report_owner_id', 'INTEGER REFERENCES users(id) ON DELETE SET NULL');
+			addColumn('studies', 'free_report_created_at', 'INTEGER');
+			db.exec('CREATE INDEX IF NOT EXISTS idx_free_reports_owner ON studies(is_free_report, free_report_owner_id, free_report_created_at)');
 			db.exec(`INSERT OR IGNORE INTO study_telegram_voices(study_id,chat_id,message_id)
 				SELECT study_id,chat_id,reply_message_id FROM pending_voice p WHERE NOT EXISTS
 				(SELECT 1 FROM telegram_voice_deletions d WHERE d.chat_id = p.chat_id AND d.message_id = p.reply_message_id)`);

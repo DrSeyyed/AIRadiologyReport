@@ -56,7 +56,7 @@ export function getStudyStatistics(db, user, params = new URLSearchParams(), { n
 	const totals = db.prepare(`
 		WITH scoped AS (
 			SELECT s.id, COALESCE(s.disabled, 0) AS disabled, COALESCE(s.needs_attention, 0) AS needs_attention
-			FROM studies s WHERE s.exam_date_jalali >= ? AND s.exam_date_jalali <= ?${condition}
+			FROM studies s WHERE s.is_free_report = 0 AND s.exam_date_jalali >= ? AND s.exam_date_jalali <= ?${condition}
 		), recordings AS (
 			SELECT s.id, s.disabled, s.needs_attention, COUNT(r.id) AS recording_count,
 				SUM(CASE WHEN TRIM(COALESCE(r.text_report_path, ''), char(9) || char(10) || char(11) || char(12) || char(13) || ' ') != '' THEN 1 ELSE 0 END) AS reported_count,
