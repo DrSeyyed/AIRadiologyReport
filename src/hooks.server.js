@@ -62,7 +62,7 @@ export const handle = async ({ event, resolve }) => {
     }
 
     if (maintenance.enabled && event.locals.user?.role !== 'admin' &&
-      !['/login', '/logout'].includes(event.url.pathname))
+      !['/login', '/logout', '/api/auth/login', '/api/auth/logout'].includes(event.url.pathname))
       return maintenanceResponse(event.request);
 
     if (event.route?.id?.startsWith('/api/studies/[id]')) {

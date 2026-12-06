@@ -2,8 +2,9 @@ import { json } from '@sveltejs/kit';
 import { getDb } from '$lib/server/db';
 import bcrypt from 'bcryptjs';
 import { createSession } from '$lib/server/auth';
+import { maintenanceResponse } from '$lib/server/maintenance-response.js';
 
-export async function POST({ request, cookies }) {
+export async function POST({ request, cookies, locals }) {
 	const { username, password } = await request.json();
 	if (!username || !password) {
 		return new Response(JSON.stringify({ error: 'username and password are required' }), {
@@ -30,6 +31,10 @@ export async function POST({ request, cookies }) {
 	const ok = bcrypt.compareSync(password, row.password_hash);
 	if (!ok) {
 		return new Response(JSON.stringify({ error: 'Invalid credentials' }), { status: 401 });
+	}
+
+	if (locals.maintenance?.enabled && row.role !== 'admin') {
+		return maintenanceResponse(request);
 	}
 
 	const { id: sessionId, user, expires_at } = createSession(row.id);
