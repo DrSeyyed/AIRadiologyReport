@@ -3,6 +3,7 @@ export const AUDIO_MODEL_PROVIDERS = [
 	{
 		id: 'openai', label: 'OpenAI', models: [
 			{ id: DIRECT_AUDIO_MODEL, label: 'GPT Audio 1.5', transport: 'chat' },
+			{ id: 'gpt-6.3-astra', label: 'GPT 6.3 Astra', transport: 'responses', maxDurationSeconds: 1200 },
 			{ id: 'gpt-realtime-2', label: 'GPT Realtime 2', transport: 'realtime' },
 			{ id: 'gpt-realtime-2.1', label: 'GPT Realtime 2.1', transport: 'realtime' },
 			{ id: 'gpt-realtime-2.1-mini', label: 'GPT Realtime 2.1 Mini', transport: 'realtime' }

@@ -299,3 +299,68 @@ test('Gemini direct reporting reaches the real REST adapter without requiring an
 	assert.equal((await processRecording(f.db, f.studyId, f.id, undefined, f.directory)).text, report);
 	assert.equal(calls, 1);
 });
+
+for (const mode of ['direct_audio', 'transcribe_then_generate']) {
+	test(`Astra ${mode} reaches the real Responses adapter and preserves the old report on unusable audio output`, async (t) => {
+		const f = fixture(t);
+		appendRecordingAudio(f.db, f.studyId, f.id, f.second, null, { id: 1, role: 'resident' });
+		select(f, mode, { provider: 'openai', model: 'gpt-6.3-astra', reasoningEffort: 'high' });
+		let calls = 0;
+		let silent = false;
+		t.mock.method(globalThis, 'fetch', async (url, options) => {
+			assert.equal(url, 'https://api.openai.com/v1/responses');
+			const body = JSON.parse(options.body);
+			if (body.model === 'gpt-6.1-sol') {
+				assert.equal(mode, 'transcribe_then_generate');
+				assert.ok(body.input.includes(dictations.join('\n')));
+				return reportResponse();
+			}
+			assert.equal(body.model, 'gpt-6.3-astra');
+			assert.equal(body.store, false);
+			assert.deepEqual(body.reasoning, { effort: 'high' });
+			const audio = Buffer.from(body.input[0].content[1].audio_url.split(',')[1], 'base64');
+			assert.equal(audio.readUInt32LE(24), 16000);
+			assert.equal(audio.readUInt32LE(40), mode === 'direct_audio' ? 9600 : calls === 0 ? 6400 : 3200);
+			assert.match(body.instructions, /Never convert Jalali/);
+			if (mode === 'direct_audio') assert.match(body.instructions, /FINDINGS: Synthetic template/);
+			const text = silent ? 'NO_USABLE_CLINICAL_DICTATION' : mode === 'direct_audio' ? report : dictations[calls];
+			calls++;
+			return Response.json({ status: 'completed', output: [{ type: 'message', role: 'assistant', status: 'completed', content: [{ type: 'output_text', text: mode === 'direct_audio' ? text : JSON.stringify({ transcript: text }) }] }] });
+		});
+		assert.equal((await processRecording(f.db, f.studyId, f.id, undefined, f.directory)).text, report);
+		assert.equal(calls, mode === 'direct_audio' ? 1 : 2);
+		const previous = saveRecordingReport(f.db, f.id, 'Previous report.', f.directory);
+		calls = 0;
+		silent = true;
+		await assert.rejects(processRecording(f.db, f.studyId, f.id, undefined, f.directory), /no usable|no intelligible/i);
+		assertPrevious(f, previous);
+		assert.equal(calls, 1);
+	});
+
+	test(`Astra ${mode} caps the total duration at 20 minutes before sending any part`, async (t) => {
+		const f = fixture(t);
+		writeFileSync(f.audio, wave(601 * 16000));
+		writeFileSync(f.second, wave(601 * 16000));
+		appendRecordingAudio(f.db, f.studyId, f.id, f.second, null, { id: 1, role: 'resident' });
+		select(f, mode, { provider: 'openai', model: 'gpt-6.3-astra' });
+		setGptAudioSettings(f.db, { limitSeconds: 1800, substitute: null });
+		const previous = saveRecordingReport(f.db, f.id, 'Previous report.', f.directory);
+		const mock = t.mock.method(globalThis, 'fetch', () => { throw new Error('Unexpected request'); });
+		await assert.rejects(processRecording(f.db, f.studyId, f.id, undefined, f.directory), /at most 20 minutes/);
+		assert.equal(mock.mock.callCount(), 0);
+		assertPrevious(f, previous);
+		setGptAudioSettings(f.db, { limitSeconds: 1800, substitute: { provider: 'openai', model: 'gpt-transcribe' } });
+		mock.mock.mockImplementation(async (url, options) => {
+			if (url.endsWith('/audio/transcriptions')) {
+				assert.equal(options.body.get('model'), 'gpt-transcribe');
+				assert.equal(options.body.get('file').size, 44 + 601 * 16000 * 2);
+				return Response.json({ text: 'Synthetic dictation.' });
+			}
+			assert.equal(url, 'https://api.openai.com/v1/responses');
+			assert.equal(JSON.parse(options.body).model, 'gpt-6.1-sol');
+			return reportResponse();
+		});
+		assert.equal((await processRecording(f.db, f.studyId, f.id, undefined, f.directory)).text, report);
+		assert.equal(mock.mock.callCount(), 3);
+	});
+}

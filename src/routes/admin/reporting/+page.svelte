@@ -114,7 +114,7 @@
 
 	<div class="min-w-0 space-y-4 rounded-box border border-base-300 bg-base-100 p-4">
 	<h2 class="section-title">Audio-model duration policy</h2>
-	<p id="audio-help" class="text-sm">Shared by GPT Audio, GPT Realtime and Gemini in both workflows.</p>
+	<p id="audio-help" class="text-sm">Shared by GPT Audio, GPT 6.3 Astra, GPT Realtime and Gemini in both workflows. Astra uses the lower of this limit and 1200 seconds (20 minutes).</p>
 	<details class="text-sm">
 		<summary class="cursor-pointer font-medium">How over-limit processing works</summary>
 		<p class="mt-2">Only above the total limit, substitute the entire recording, then generate with gpt-6.1-sol. Disabled substitution stops over-limit processing; never truncates audio. Primary transcription selection is unchanged.</p>

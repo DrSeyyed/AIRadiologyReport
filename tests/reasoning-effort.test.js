@@ -14,6 +14,8 @@ test('only supported models expose their model-specific reasoning levels', () =>
 		assert.deepEqual(reasoningEfforts({ provider: 'gemini', model }), ['low', 'medium', 'high']);
 	}
 	assert.deepEqual(reasoningEfforts({ provider: 'openai', model: TEXT_REPORT_MODEL }), ['low', 'medium', 'high', 'xhigh', 'max']);
+	assert.deepEqual(reasoningEfforts({ provider: 'openai', model: 'gpt-6.3-astra' }), ['low', 'medium', 'high', 'xhigh', 'max']);
+	assert.throws(() => normalizeReasoningEffort({ provider: 'openai', model: 'gpt-6.3-astra' }, 'minimal'));
 	for (const provider of TRANSCRIPTION_PROVIDERS) for (const model of provider.models) {
 		const settings = { provider: provider.id, model: model.id };
 		assert.deepEqual(normalizeTranscriptionSettings(settings), settings);

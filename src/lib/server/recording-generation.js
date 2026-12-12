@@ -170,11 +170,11 @@ ${transcription === undefined ? 'Listen to the attached audio. It contains every
 Patient gender: ${s.patient_gender}`;
 }
 
-async function prepareRecordingAudio(s, { transcription = false, sampleRate = 16000, requireReportKey = true } = {}) {
+async function prepareRecordingAudio(s, { transcription = false, sampleRate = 16000, requireReportKey = true, maxDurationSeconds = Infinity } = {}) {
 	const policy = normalizeGptAudioSettings(s.gpt_audio_settings ?? DEFAULT_GPT_AUDIO_SETTINGS);
 	const parts = s.audio_parts?.length ? s.audio_parts : [{ audio_report_path: s.audio_report_path }];
 	try {
-		const audio = await prepareDirectAudio(parts, { transcription, limitSeconds: policy.limitSeconds, splitParts: transcription, sampleRate });
+		const audio = await prepareDirectAudio(parts, { transcription, limitSeconds: Math.min(policy.limitSeconds, maxDurationSeconds), splitParts: transcription, sampleRate });
 		return { audio };
 	} catch (error) {
 		if (!(error instanceof AudioDurationLimitError) || !policy.substitute) throw error;
@@ -190,7 +190,7 @@ export async function transcribeRecordingAudio(s, value = DEFAULT_TRANSCRIPTION_
 	const audioParts = s.audio_parts?.length ? s.audio_parts : [{ audio_report_path: s.audio_report_path }];
 	let preparedAudio;
 	if (isAudioModel(settings)) {
-		const prepared = await prepareRecordingAudio(s, { transcription: true, sampleRate: audioModelSampleRate(settings), requireReportKey });
+		const prepared = await prepareRecordingAudio(s, { transcription: true, sampleRate: audioModelSampleRate(settings), requireReportKey, maxDurationSeconds: audioModel(settings).maxDurationSeconds });
 		if (prepared.substitute) return transcribeRecordingAudio(s, prepared.substitute, { requireReportKey });
 		preparedAudio = prepared.audio;
 	}
@@ -241,7 +241,7 @@ async function requestDirectAudioReport(s, template, data) {
 export async function generateDirectAudioReport(s, template) {
 	const settings = s.report_generation_settings ?? DEFAULT_DIRECT_AUDIO_SETTINGS;
 	if (!audioModel(settings)) throw new Error('Select a supported direct audio provider and model.');
-	const prepared = await prepareRecordingAudio(s, { sampleRate: audioModelSampleRate(settings) });
+	const prepared = await prepareRecordingAudio(s, { sampleRate: audioModelSampleRate(settings), maxDurationSeconds: audioModel(settings).maxDurationSeconds });
 	if (prepared.substitute) return generateRecordingReport(s, template, prepared.substitute);
 	if (audioModel(settings).transport !== 'chat') {
 		const prompt = reportPrompt(s, template, undefined, reportEnglishInstruction(s.report_english_variant ?? 'british'));
