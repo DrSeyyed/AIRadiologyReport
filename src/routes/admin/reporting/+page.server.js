@@ -5,6 +5,9 @@ import { getReportGenerationSettings, setReportGenerationSettings } from '$lib/s
 import { DEFAULT_GPT_AUDIO_SETTINGS, normalizeGptAudioSettings } from '$lib/gpt-audio-settings.js';
 import { getGptAudioSettings, setGptAudioSettings } from '$lib/server/gpt-audio-settings.js';
 import { reasoningEffortFromForm } from '$lib/reasoning-effort.js';
+import { DEFAULT_TRANSCRIPTION_SETTINGS, normalizeTranscriptionSettings } from '$lib/transcription-models.js';
+import { getTranscriptionSettings, setTranscriptionSettings } from '$lib/server/transcription-settings.js';
+import { normalizeTextSettings } from '$lib/text-models.js';
 
 function requireAdmin(locals) {
 	if (!locals.user) throw redirect(302, '/login');
@@ -30,14 +33,24 @@ export function load({ locals }) {
 	} catch (caught) {
 		if (caught.message !== 'Saved GPT Audio settings are invalid. Ask an administrator to save them again.') throw caught;
 		gptAudioSettings = { ...DEFAULT_GPT_AUDIO_SETTINGS };
-		gptAudioRecoveryWarning = 'Saved GPT Audio settings are invalid. Defaults are shown for recovery only. Save GPT Audio settings to repair them; nothing has been overwritten.';
+		gptAudioRecoveryWarning = 'Saved audio threshold and fallback settings are invalid. Defaults are shown for recovery only. Save audio threshold & fallback to repair them; nothing has been overwritten.';
+	}
+	let transcriptionSettings;
+	let transcriptionRecoveryWarning = null;
+	try { transcriptionSettings = getTranscriptionSettings(db); }
+	catch (caught) {
+		if (caught.message !== 'Saved transcription settings are invalid. Ask an administrator to save them again.') throw caught;
+		transcriptionSettings = { ...DEFAULT_TRANSCRIPTION_SETTINGS };
+		transcriptionRecoveryWarning = 'Saved transcription settings are invalid (Astra audio is now direct-report-only). Defaults are shown for recovery only. Save settings to repair them; nothing has been overwritten.';
 	}
 	return {
 		settings,
+		transcriptionSettings,
+		transcriptionRecoveryWarning,
 		recoveryWarning,
 		gptAudioSettings,
 		gptAudioRecoveryWarning,
-		configured: { openai: Boolean(process.env.OPENAI_API_KEY), elevenlabs: Boolean(process.env.ELEVENLABS_API_KEY), gemini: Boolean(process.env.GEMINI_API_KEY) }
+		configured: { openai: Boolean(process.env.OPENAI_API_KEY), elevenlabs: Boolean(process.env.ELEVENLABS_API_KEY), gemini: Boolean(process.env.GEMINI_API_KEY), anthropic: Boolean(process.env.ANTHROPIC_API_KEY) }
 	};
 }
 
@@ -73,6 +86,7 @@ export const actions = {
 			return fail(400, { error: 'Select a supported reporting mode.' });
 		}
 		let settings;
+		let transcriptionSettings;
 		try {
 			if (form.getAll('mode').length !== 1) throw new Error();
 			const legacy = !form.has('provider') && !form.has('model');
@@ -80,16 +94,34 @@ export const actions = {
 			settings = normalizeReportGenerationSettings({
 				...(legacy ? { mode } : { mode, provider: form.get('provider'), model: form.get('model') }),
 				reasoningEffort: reasoningEffortFromForm(form),
-				textReasoningEffort: reasoningEffortFromForm(form, 'textReasoningEffort')
+				textReasoningEffort: reasoningEffortFromForm(form, 'textReasoningEffort'),
+				...Object.fromEntries(['reportText', 'extraction', 'template'].filter((prefix) =>
+					['Provider', 'Model', 'ReasoningEffort'].some((suffix) => form.has(`${prefix}${suffix}`)))
+					.map((prefix) => [`${prefix === 'reportText' ? 'text' : prefix}Settings`, normalizeTextSettings(selectionFromForm(form, prefix))]))
 			});
+			if (['Provider', 'Model', 'ReasoningEffort'].some((suffix) => form.has(`transcription${suffix}`)))
+				transcriptionSettings = normalizeTranscriptionSettings(selectionFromForm(form, 'transcription'));
 		} catch {
-			return fail(400, { error: 'Select a supported direct audio provider, model and reasoning effort.' });
+			return fail(400, { error: 'Select supported providers, models and thinking efforts for each task.' });
 		}
 		try {
-			setReportGenerationSettings(getDb(), settings);
+			const db = getDb();
+			if (transcriptionSettings) db.transaction(() => {
+				setReportGenerationSettings(db, settings);
+				setTranscriptionSettings(db, transcriptionSettings);
+			})();
+			else setReportGenerationSettings(db, settings);
 		} catch {
 			return fail(500, { error: 'Unable to save reporting settings. Try again.' });
 		}
-		return { success: true, settings };
+		return { success: true, settings, ...(transcriptionSettings ? { transcriptionSettings } : {}) };
 	}
 };
+
+function selectionFromForm(form, prefix) {
+	for (const suffix of ['Provider', 'Model']) {
+		if (form.getAll(`${prefix}${suffix}`).length !== 1 || typeof form.get(`${prefix}${suffix}`) !== 'string')
+			throw new Error('Select each provider and model once.');
+	}
+	return { provider: form.get(`${prefix}Provider`), model: form.get(`${prefix}Model`), reasoningEffort: reasoningEffortFromForm(form, `${prefix}ReasoningEffort`) };
+}

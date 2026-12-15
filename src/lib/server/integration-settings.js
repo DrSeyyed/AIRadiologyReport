@@ -10,6 +10,7 @@ export const INTEGRATION_FIELDS = Object.freeze(
 		['OPENAI_API_KEY', 'OpenAI API key', true, 2048],
 		['ELEVENLABS_API_KEY', 'ElevenLabs API key', true, 2048],
 		['GEMINI_API_KEY', 'Gemini API key', true, 2048],
+		['ANTHROPIC_API_KEY', 'Claude API key', true, 2048],
 		['TELEGRAM_BOT_TOKEN', 'Telegram bot token', true, 2048],
 		['TELEGRAM_CHAT_ID', 'Telegram group chat ID', false, 32],
 		['TELEGRAM_WEBHOOK_SECRET', 'Telegram webhook secret', true, 256],

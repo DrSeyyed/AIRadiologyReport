@@ -28,6 +28,7 @@ const fields = [
 	'OPENAI_API_KEY',
 	'ELEVENLABS_API_KEY',
 	'GEMINI_API_KEY',
+	'ANTHROPIC_API_KEY',
 	'TELEGRAM_BOT_TOKEN',
 	'TELEGRAM_CHAT_ID',
 	'TELEGRAM_WEBHOOK_SECRET',
@@ -140,6 +141,7 @@ async function fixture(t) {
 		OPENAI_API_KEY: 'offline-openai-sensitive',
 		ELEVENLABS_API_KEY: '',
 		GEMINI_API_KEY: 'offline-gemini-sensitive',
+		ANTHROPIC_API_KEY: 'offline-claude-sensitive',
 		TELEGRAM_BOT_TOKEN: `12345:${'a'.repeat(35)}`,
 		TELEGRAM_CHAT_ID: '-10012345',
 		TELEGRAM_WEBHOOK_SECRET: 'offline-webhook-sensitive',
@@ -209,7 +211,7 @@ for (const [name, options] of [
 			decrypt: f.deps.decryptSecret
 		});
 		assert.deepEqual(values, Object.fromEntries(fields.map((key) => [key, f.env[key]])));
-		assert.equal(restored.integrationFields.length, 7);
+		assert.equal(restored.integrationFields.length, fields.length);
 		assert.equal(
 			restored.integrationFields.find(({ key }) => key === 'ELEVENLABS_API_KEY').configured,
 			false
@@ -226,7 +228,7 @@ for (const [name, options] of [
 		}
 		assert.doesNotMatch(
 			JSON.stringify({ result, manifest, restored }),
-			/offline-openai-sensitive|offline-gemini-sensitive|offline-webhook-sensitive|ciphertext|never-export-master/
+			/offline-openai-sensitive|offline-gemini-sensitive|offline-claude-sensitive|offline-webhook-sensitive|ciphertext|never-export-master/
 		);
 		assert.deepEqual(
 			(await fs.readdir(f.app)).filter((name) => name.startsWith('.recovery-work-')),
@@ -252,7 +254,7 @@ test('production storage encryption round-trips snapshots in every format using 
 		Object.assign(f.deps, storageCrypto);
 		const result = await f.backup(options);
 		const restore = f.restoreOptions(result);
-		assert.equal((await restoreRecovery(restore, f.deps)).integrationFields.length, 7);
+		assert.equal((await restoreRecovery(restore, f.deps)).integrationFields.length, fields.length);
 		const serialized = await fs.readFile(
 			path.join(restore.outputDirectory, 'integration-settings.json'),
 			'utf8'

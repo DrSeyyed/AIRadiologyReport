@@ -9,7 +9,8 @@ import { prepareDirectAudio, AudioDurationLimitError } from './direct-audio.js';
 import { DEFAULT_GPT_AUDIO_SETTINGS, normalizeGptAudioSettings } from '../gpt-audio-settings.js';
 import { normalizeDirectReportOutput } from './direct-report-output.js';
 import { transcribeWithAudioModel } from './audio-model-transcription.js';
-import { normalizeReasoningEffort, TEXT_REPORT_MODEL } from '../reasoning-effort.js';
+import { taskTextSettings, DEFAULT_TEXT_SETTINGS } from '../text-models.js';
+import { generateText, requireTextProvider } from './text-generation.js';
 
 const calendarInstruction = 'Preserve dictated dates in their original calendar, year, month, day and precision. Never convert Jalali/Shamsi/Solar Hijri dates to Gregorian or vice versa. Do not substitute Gregorian month names for Jalali months. Do not infer an unspecified calendar, expand a shortened year, or add missing date components. English translation and UK/US report preferences do not authorise calendar conversion.';
 
@@ -66,70 +67,8 @@ export async function transcribeAudio(filePath, fileName, value = DEFAULT_TRANSC
 	return text;
 }
 
-export async function openaiGenerateReport(prompt, reasoningEffort) {
-	const effort = normalizeReasoningEffort({ provider: 'openai', model: TEXT_REPORT_MODEL }, reasoningEffort);
-	const res = await fetch('https://api.openai.com/v1/responses', {
-		method: 'POST',
-		signal: AbortSignal.timeout(120000),
-		headers: {
-			Authorization: `Bearer ${process.env.OPENAI_API_KEY}`,
-			'Content-Type': 'application/json'
-		},
-		body: JSON.stringify({
-			model: TEXT_REPORT_MODEL,
-			input: prompt,
-			...(effort === undefined ? {} : { reasoning: { effort } })
-		})
-	});
-
-	if (!res.ok) {
-		const err = await res.text().catch(() => '');
-
-		throw new Error(`OpenAI generation failed (HTTP ${res.status}): ${err}`);
-	}
-
-	const data = await res.json();
-
-	if (data.error) {
-		throw new Error(`OpenAI generation failed: ${data.error.message || 'Unknown error'}`);
-	}
-
-	// Prevent saving an incomplete report.
-	if (data.status !== 'completed') {
-		const reason = data.incomplete_details?.reason;
-
-		throw new Error(
-			`OpenAI response was not completed: ${data.status || 'unknown'}${
-				reason ? ` (${reason})` : ''
-			}`
-		);
-	}
-
-	// Extract text from the raw Responses API JSON.
-	// The first output item can be reasoning rather than a message.
-	const content = (Array.isArray(data.output) ? data.output : [])
-		.filter((item) => item?.type === 'message')
-		.flatMap((item) => (Array.isArray(item.content) ? item.content : []));
-
-	const refusal = content.find((part) => part?.type === 'refusal');
-
-	if (refusal) {
-		throw new Error(
-			`OpenAI refused to generate the report: ${refusal.refusal || 'No reason given'}`
-		);
-	}
-
-	const text = content
-		.filter((part) => part?.type === 'output_text' && typeof part.text === 'string')
-		.map((part) => part.text)
-		.join('\n')
-		.trim();
-
-	if (!text) {
-		throw new Error(`OpenAI returned no report text (response ID: ${data.id || 'unknown'}).`);
-	}
-
-	return text;
+export async function openaiGenerateReport(prompt, reasoningEffort, settings = DEFAULT_TEXT_SETTINGS) {
+	return generateText(prompt, { ...settings, ...(reasoningEffort === undefined ? {} : { reasoningEffort }) });
 }
 
 function reportPrompt(s, template, transcription, englishInstruction) {
@@ -170,16 +109,16 @@ ${transcription === undefined ? 'Listen to the attached audio. It contains every
 Patient gender: ${s.patient_gender}`;
 }
 
-async function prepareRecordingAudio(s, { transcription = false, sampleRate = 16000, requireReportKey = true, maxDurationSeconds = Infinity } = {}) {
+async function prepareRecordingAudio(s, { transcription = false, sampleRate = 16000, requireReportKey = true, maxDurationSeconds = Infinity, directOnly = false } = {}) {
 	const policy = normalizeGptAudioSettings(s.gpt_audio_settings ?? DEFAULT_GPT_AUDIO_SETTINGS);
 	const parts = s.audio_parts?.length ? s.audio_parts : [{ audio_report_path: s.audio_report_path }];
 	try {
-		const audio = await prepareDirectAudio(parts, { transcription, limitSeconds: Math.min(policy.limitSeconds, maxDurationSeconds), splitParts: transcription, sampleRate });
+		const audio = await prepareDirectAudio(parts, { transcription, limitSeconds: directOnly ? maxDurationSeconds : Math.min(policy.limitSeconds, maxDurationSeconds), splitParts: transcription, sampleRate });
 		return { audio };
 	} catch (error) {
 		if (!(error instanceof AudioDurationLimitError) || !policy.substitute) throw error;
 		const key = policy.substitute.provider === 'elevenlabs' ? 'ELEVENLABS_API_KEY' : 'OPENAI_API_KEY';
-		if (requireReportKey && !process.env.OPENAI_API_KEY) throw new Error('Set OPENAI_API_KEY to generate a report with the over-limit transcription substitute.');
+		if (requireReportKey) requireTextProvider(taskTextSettings(s.report_generation_settings));
 		if (!process.env[key]) throw new Error(`Set ${key} to use the audio-model substitute transcription model.`);
 		return { substitute: policy.substitute };
 	}
@@ -203,7 +142,7 @@ export async function transcribeRecordingAudio(s, value = DEFAULT_TRANSCRIPTION_
 export async function generateRecordingReport(s, template, value = DEFAULT_TRANSCRIPTION_SETTINGS) {
 	const englishInstruction = reportEnglishInstruction(s.report_english_variant ?? 'british');
 	const transcription = await transcribeRecordingAudio(s, value, { requireReportKey: true });
-	return openaiGenerateReport(reportPrompt(s, template, transcription, englishInstruction), s.report_generation_settings?.textReasoningEffort);
+	return generateText(reportPrompt(s, template, transcription, englishInstruction), taskTextSettings(s.report_generation_settings));
 }
 
 async function requestDirectAudioReport(s, template, data) {
@@ -241,7 +180,7 @@ async function requestDirectAudioReport(s, template, data) {
 export async function generateDirectAudioReport(s, template) {
 	const settings = s.report_generation_settings ?? DEFAULT_DIRECT_AUDIO_SETTINGS;
 	if (!audioModel(settings)) throw new Error('Select a supported direct audio provider and model.');
-	const prepared = await prepareRecordingAudio(s, { sampleRate: audioModelSampleRate(settings), maxDurationSeconds: audioModel(settings).maxDurationSeconds });
+	const prepared = await prepareRecordingAudio(s, { sampleRate: audioModelSampleRate(settings), maxDurationSeconds: audioModel(settings).maxDurationSeconds, directOnly: audioModel(settings).directOnly });
 	if (prepared.substitute) return generateRecordingReport(s, template, prepared.substitute);
 	if (audioModel(settings).transport !== 'chat') {
 		const prompt = reportPrompt(s, template, undefined, reportEnglishInstruction(s.report_english_variant ?? 'british'));

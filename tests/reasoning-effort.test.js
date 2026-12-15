@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import { reasoningEfforts, normalizeReasoningEffort, reasoningEffortFromForm, TEXT_REPORT_MODEL } from '../src/lib/reasoning-effort.js';
 import { normalizeTranscriptionSettings, TRANSCRIPTION_PROVIDERS } from '../src/lib/transcription-models.js';
 import { normalizeReportGenerationSettings, DEFAULT_REPORT_GENERATION_SETTINGS } from '../src/lib/report-generation-models.js';
+import { normalizeTextSettings, taskTextSettings, TEXT_MODEL_PROVIDERS, DEFAULT_TEXT_SETTINGS } from '../src/lib/text-models.js';
 
 const realtime = { provider: 'openai', model: 'gpt-realtime-2.1' };
 
@@ -65,4 +66,26 @@ test('form effort parsing rejects duplicate fields and files', () => {
 	assert.throws(() => reasoningEffortFromForm(form));
 	form.set('reasoningEffort', new Blob(['medium']));
 	assert.throws(() => reasoningEffortFromForm(form));
+});
+
+test('text tasks resolve independently while old report and extraction effort remains compatible', () => {
+	const legacy = { ...DEFAULT_REPORT_GENERATION_SETTINGS, textReasoningEffort: 'high' };
+	assert.deepEqual(taskTextSettings(legacy), { ...DEFAULT_TEXT_SETTINGS, reasoningEffort: 'high' });
+	assert.deepEqual(taskTextSettings(legacy, 'extraction'), { ...DEFAULT_TEXT_SETTINGS, reasoningEffort: 'high' });
+	assert.deepEqual(taskTextSettings(legacy, 'template'), DEFAULT_TEXT_SETTINGS);
+	const settings = { ...legacy,
+		textSettings: { provider: 'anthropic', model: 'claude-opus-5-5', reasoningEffort: 'max' },
+		extractionSettings: { provider: 'gemini', model: 'gemini-4-carbon', reasoningEffort: 'low' },
+		templateSettings: { provider: 'openai', model: 'gpt-6.3-astra', reasoningEffort: 'medium' }
+	};
+	assert.deepEqual(normalizeReportGenerationSettings(settings), settings);
+	for (const [task, field] of [['report', 'textSettings'], ['extraction', 'extractionSettings'], ['template', 'templateSettings']])
+		assert.deepEqual(taskTextSettings(settings, task), settings[field]);
+	for (const provider of TEXT_MODEL_PROVIDERS) for (const model of provider.models) {
+		const selection = { provider: provider.id, model: model.id };
+		for (const reasoningEffort of reasoningEfforts(selection))
+			assert.deepEqual(normalizeTextSettings({ ...selection, reasoningEffort }), { ...selection, reasoningEffort });
+	}
+	for (const invalid of [null, {}, { provider: 'anthropic', model: 'gpt-6.1-sol' }, { ...DEFAULT_TEXT_SETTINGS, reasoningEffort: 'minimal' }, { ...DEFAULT_TEXT_SETTINGS, unexpected: true }])
+		assert.throws(() => normalizeReportGenerationSettings({ ...legacy, extractionSettings: invalid }));
 });

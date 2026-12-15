@@ -7,7 +7,8 @@ export function reasoningEfforts({ provider, model } = {}) {
 		if (['gpt-realtime-2', 'gpt-realtime-2.1', 'gpt-realtime-2.1-mini'].includes(model)) return [...REALTIME_EFFORTS];
 		if ([TEXT_REPORT_MODEL, 'gpt-6.3-astra'].includes(model)) return ['low', 'medium', 'high', 'xhigh', 'max'];
 	}
-	if (provider === 'gemini' && ['gemini-3.8-flash', 'gemini-2.5-pro', 'gemini-2.5-flash'].includes(model)) return [...GEMINI_EFFORTS];
+	if (provider === 'gemini' && ['gemini-4-carbon', 'gemini-3.8-flash', 'gemini-2.5-pro', 'gemini-2.5-flash'].includes(model)) return [...GEMINI_EFFORTS];
+	if (provider === 'anthropic' && ['claude-opus-5-5', 'claude-sonnet-5-5', 'claude-haiku-5-5', 'claude-fable-5-2'].includes(model)) return ['low', 'medium', 'high', 'xhigh', 'max'];
 	return [];
 }
 

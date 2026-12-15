@@ -1286,7 +1286,7 @@ export async function restoreRecovery(
 				await fs.readFile(path.join(restored, 'integration-settings.json'), 'utf8'),
 				{ backupId: manifest.id, decrypt: deps.decryptSecret }
 			);
-			integrationFields = INTEGRATION_FIELDS.map(({ key, label }) => ({
+			integrationFields = INTEGRATION_FIELDS.filter(({ key }) => Object.hasOwn(values, key)).map(({ key, label }) => ({
 				key,
 				label,
 				configured: Boolean(values[key])

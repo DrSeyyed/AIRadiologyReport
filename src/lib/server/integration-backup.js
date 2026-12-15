@@ -12,6 +12,7 @@ const SNAPSHOT = 'AIRadiologyReport/integration-backup/v1';
 const PLAN = 'AIRadiologyReport/integration-restore/v1';
 const LIMIT = 65536;
 const KEYS = INTEGRATION_FIELDS.map(({ key }) => key);
+const LEGACY_KEYS = KEYS.filter(key => key !== 'ANTHROPIC_API_KEY');
 const TELEGRAM = ['TELEGRAM_BOT_TOKEN', 'TELEGRAM_WEBHOOK_SECRET', 'TELEGRAM_WEBHOOK_BASE_URL'];
 const fail = () => { throw new Error(ERROR); };
 const backupValid = (value) => typeof value === 'string' && /^[A-Za-z0-9][A-Za-z0-9_.-]{0,199}$/.test(value);
@@ -72,7 +73,7 @@ export function readIntegrationBackup(serialized, { backupId, decrypt = decryptS
 		const payload = unseal(serialized, decrypt);
 		exact(payload, ['scope', 'backupId', 'fields']);
 		if (!backupValid(backupId) || payload.backupId !== backupId || payload.scope !== SNAPSHOT) fail();
-		return values(payload.fields);
+		return values(payload.fields, Object.hasOwn(payload.fields, 'ANTHROPIC_API_KEY') ? KEYS : LEGACY_KEYS);
 	});
 }
 function syncDirectory(directory) {
@@ -162,7 +163,8 @@ export function integrationRestoreFields(directory, { backupId }) {
 	return guarded(() => {
 		if (!backupValid(backupId)) fail();
 		const fields = snapshot(directory, backupId);
-		return fields ? INTEGRATION_FIELDS.map(({ key, label }) => ({ key, label, configured: Boolean(fields[key]) })) : [];
+		return fields ? INTEGRATION_FIELDS.filter(({ key }) => Object.hasOwn(fields, key))
+			.map(({ key, label }) => ({ key, label, configured: Boolean(fields[key]) })) : [];
 	});
 }
 export function stageIntegrationRestore(directory, { backupId, fields }) {
@@ -172,7 +174,7 @@ export function stageIntegrationRestore(directory, { backupId, fields }) {
 		const filename = path.resolve(directory, 'db', 'integration-restore.json');
 		if (!keys.length) { remove(filename); return; }
 		const current = snapshot(directory, backupId);
-		if (!current) fail();
+		if (!current || keys.some(key => !Object.hasOwn(current, key))) fail();
 		writeFile(filename, seal({ scope: PLAN, backupId, operationId: randomUUID(), fields: keys,
 			values: Object.fromEntries(keys.map(key => [key, current[key]])), phase: 'pending', previous: null }));
 	});

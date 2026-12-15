@@ -17,6 +17,8 @@ import { getReportGenerationSettings } from './report-generation-settings.js';
 import { getGptAudioSettings } from './gpt-audio-settings.js';
 import { isAudioModel } from '../audio-models.js';
 import { withRecordingAudio } from './storage-audio.js';
+import { taskTextSettings, PROVIDER_API_KEYS } from '../text-models.js';
+import { requireTextProvider } from './text-generation.js';
 
 export function saveRecordingReport(db, recordingId, text, directory = 'uploads/reports') {
 	const recording = db.prepare('SELECT study_id FROM study_recordings WHERE id = ?').get(recordingId);
@@ -69,14 +71,16 @@ export async function processRecording(
 		reportingSettings = getReportGenerationSettings(db);
 		reportEnglishVariant = getAttendingReportPreferences(db, study.corresponding_attending_id).english_variant;
 		const direct = reportingSettings.mode === 'direct_audio';
-		if ((!direct || reportingSettings.provider === 'openai') && !process.env.OPENAI_API_KEY)
+		if (direct && reportingSettings.provider === 'openai' && !process.env.OPENAI_API_KEY)
 			throw recordingError('Set OPENAI_API_KEY to enable report generation.', 501);
 		if (direct) {
 			runGeneration = generateDirectAudioReport;
 		} else {
+			requireTextProvider(taskTextSettings(reportingSettings));
 			transcriptionSettings = getTranscriptionSettings(db);
-			if (transcriptionSettings.provider === 'elevenlabs' && !process.env.ELEVENLABS_API_KEY)
-				throw recordingError('Set ELEVENLABS_API_KEY to use ElevenLabs transcription.', 501);
+			const transcriptionKey = PROVIDER_API_KEYS[transcriptionSettings.provider];
+			if (!process.env[transcriptionKey]?.trim())
+				throw recordingError(`Set ${transcriptionKey} to enable transcription.`, 501);
 		}
 		if ((direct ? reportingSettings : transcriptionSettings).provider === 'gemini' && !process.env.GEMINI_API_KEY)
 			throw recordingError('Set GEMINI_API_KEY to use Gemini audio models.', 501);

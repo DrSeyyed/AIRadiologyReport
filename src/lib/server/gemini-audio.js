@@ -1,7 +1,7 @@
 import { normalizeReasoningEffort } from '../reasoning-effort.js';
 
 const ENDPOINT = 'https://generativelanguage.googleapis.com/v1beta/interactions';
-const MODELS = new Set(['gemini-3.8-flash', 'gemini-2.5-pro', 'gemini-2.5-flash']);
+const MODELS = new Set(['gemini-4-carbon', 'gemini-3.8-flash', 'gemini-2.5-pro', 'gemini-2.5-flash']);
 const MAX_REQUEST_BYTES = 20_000_000;
 const MAX_RESPONSE_BYTES = 4_000_000;
 const REQUEST_TIMEOUT_MS = 180_000;
@@ -203,21 +203,26 @@ async function readResponse(response) {
 /**
  * Stateless prerecorded audio -> text. Parent applies clinical output normalizers.
  * Official docs: https://ai.google.dev/gemini-api/docs/audio and
- * https://ai.google.dev/gemini-api/docs/interactions-overview (all three models).
+ * https://ai.google.dev/gemini-api/docs/interactions-overview.
  * Inline-only: the entire UTF-8 JSON request, including base64 and instructions,
  * must be <= 20,000,000 bytes. No uploads, retries, or model substitution.
  */
-export async function generateGeminiAudioText({ model, audio, instructions, task, reasoningEffort } = {}) {
-	if (!MODELS.has(model))
-		throw failure(
-			'unsupported model; select gemini-3.8-flash, gemini-2.5-pro, or gemini-2.5-flash.'
-		);
-	if (task !== 'transcription' && task !== 'report')
+export async function generateGeminiAudioText(options = {}) {
+	if (!MODELS.has(options.model)) throw failure('unsupported model; select a supported Gemini model.');
+	if (options.task !== 'transcription' && options.task !== 'report')
 		throw failure('task must be transcription or report.');
+	if (typeof options.instructions !== 'string' || !options.instructions.trim())
+		throw failure('nonempty task instructions are required.');
+	validateAudio(options.audio);
+	return generateGeminiText(options);
+}
+
+export async function generateGeminiText({ model, audio, instructions, task = 'text', reasoningEffort } = {}) {
+	if (!MODELS.has(model))
+		throw failure('unsupported model; select a supported Gemini model.');
 	if (typeof instructions !== 'string' || !instructions.trim())
 		throw failure('nonempty task instructions are required.');
 	const effort = normalizeReasoningEffort({ provider: 'gemini', model }, reasoningEffort);
-	validateAudio(audio);
 	const apiKey = process.env.GEMINI_API_KEY?.trim();
 	if (!apiKey) throw failure('GEMINI_API_KEY is not configured on the server.');
 	const body = JSON.stringify({
@@ -225,8 +230,8 @@ export async function generateGeminiAudioText({ model, audio, instructions, task
 		store: false,
 		stream: false,
 		background: false,
-		system_instruction: instructions,
-		input: [
+		...(audio ? { system_instruction: instructions } : {}),
+		input: audio ? [
 			{
 				type: 'text',
 				text:
@@ -235,7 +240,7 @@ export async function generateGeminiAudioText({ model, audio, instructions, task
 						: 'Generate the report from this recording according to the supplied instructions. Return only the final report text.'
 			},
 			{ type: 'audio', data: audio.data, mime_type: 'audio/wav' }
-		],
+		] : instructions,
 		response_format:
 			task === 'transcription'
 				? { type: 'text', mime_type: 'application/json', schema: transcriptSchema }
@@ -263,7 +268,7 @@ export async function generateGeminiAudioText({ model, audio, instructions, task
 					response = await fetch(ENDPOINT, {
 						method: 'POST',
 						redirect: 'error',
-						headers: { 'Content-Type': 'application/json', 'x-goog-api-key': apiKey },
+						headers: { 'Content-Type': 'application/json', 'x-goog-api-key': apiKey, 'Api-Revision': '2026-05-20' },
 						body,
 						signal: controller.signal
 					});

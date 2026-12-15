@@ -1,4 +1,7 @@
 import { openaiGenerateReport } from './recording-generation.js';
+import { getReportGenerationSettings } from './report-generation-settings.js';
+import { taskTextSettings } from '../text-models.js';
+import { requireTextProvider } from './text-generation.js';
 
 const fail = (status, message) => { throw Object.assign(new Error(message), { status }); };
 const validId = (value) => (typeof value === 'number' || typeof value === 'string') && /^[1-9]\d*$/.test(String(value)) && Number.isSafeInteger(Number(value));
@@ -58,12 +61,14 @@ export function saveTemplate(db, body) {
 
 export async function generateTemplateDraft(db, body, generate = openaiGenerateReport) {
 	const { modality, examination } = templatePair(db, body?.modality_id, body?.exam_type_id);
-	if (!process.env.OPENAI_API_KEY) fail(503, 'OpenAI is not configured.');
+	const settings = taskTextSettings(getReportGenerationSettings(db), 'template');
+	try { requireTextProvider(settings); }
+	catch { fail(503, 'The selected template provider is not configured.'); }
 	const prompt = NORMAL_TEMPLATE_PROMPT.replace('[MODALITY]', () => `${modality.code} (${modality.name})`)
 		.replace('[BODY PART]', () => examination.name);
 	let result;
 	try {
-		result = await generate(prompt);
+		result = await generate(prompt, settings.reasoningEffort, settings);
 	} catch {
 		fail(502, 'Unable to generate a template. Try again.');
 	}

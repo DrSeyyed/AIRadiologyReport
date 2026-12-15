@@ -15,8 +15,10 @@ const KEYS = INTEGRATION_FIELDS.map(({ key }) => key);
 const BOT = `123:${'a'.repeat(35)}`;
 const NEWBOT = `456:${'b'.repeat(35)}`;
 const BASE = { OPENAI_API_KEY: 'current-openai', ELEVENLABS_API_KEY: 'current-eleven', GEMINI_API_KEY: 'current-gemini',
+	ANTHROPIC_API_KEY: 'current-claude',
 	TELEGRAM_BOT_TOKEN: BOT, TELEGRAM_CHAT_ID: '-100123', TELEGRAM_WEBHOOK_SECRET: 'current-secret', TELEGRAM_WEBHOOK_BASE_URL: 'https://current.domain.org' };
 const RESTORED = { OPENAI_API_KEY: 'restored-openai', ELEVENLABS_API_KEY: 'restored-eleven', GEMINI_API_KEY: 'restored-gemini',
+	ANTHROPIC_API_KEY: 'restored-claude',
 	TELEGRAM_BOT_TOKEN: NEWBOT, TELEGRAM_CHAT_ID: '-100456', TELEGRAM_WEBHOOK_SECRET: 'restored-secret', TELEGRAM_WEBHOOK_BASE_URL: 'https://restored.domain.org' };
 function fixture(t, restored = RESTORED) {
 	const cwd = fs.mkdtempSync(path.join(process.cwd(), 'tests', '.integration-restore-'));
@@ -51,7 +53,7 @@ function fixture(t, restored = RESTORED) {
 	return { cwd, directory, artifact, serialized, backupId, env, calls, install, options: { cwd, env, getDatabase: () => db, request } };
 }
 
-test('snapshot is separately encrypted, bounded, seven fields only, and uses effective administrator overrides', (t) => {
+test('snapshot is separately encrypted, bounded, allowlisted fields only, and uses effective administrator overrides', (t) => {
 	const f = fixture(t);
 	const outer = JSON.parse(f.serialized);
 	assert.deepEqual(Object.keys(outer), ['version', 'ciphertext']);
@@ -63,6 +65,26 @@ test('snapshot is separately encrypted, bounded, seven fields only, and uses eff
 	assert.equal(current.OPENAI_API_KEY, 'admin-override');
 	assert.equal(current.GEMINI_API_KEY, '');
 	assert.deepEqual(integrationRestoreFields(f.directory, { backupId: f.backupId }), INTEGRATION_FIELDS.map(({ key, label }) => ({ key, label, configured: true })));
+});
+
+test('legacy snapshots restore only their original keys and cannot clear a newer Claude credential', async (t) => {
+	const f = fixture(t);
+	const record = JSON.parse(f.serialized);
+	const payload = JSON.parse(decryptSecret(record.ciphertext));
+	delete payload.fields.ANTHROPIC_API_KEY;
+	const legacy = JSON.stringify({ version: 1, ciphertext: encryptSecret(JSON.stringify(payload)) });
+	fs.writeFileSync(f.artifact, legacy);
+	assert.deepEqual(readIntegrationBackup(legacy, { backupId: f.backupId }), payload.fields);
+	const available = integrationRestoreFields(f.directory, { backupId: f.backupId });
+	assert.equal(available.length, KEYS.length - 1);
+	assert.ok(!available.some(({ key }) => key === 'ANTHROPIC_API_KEY'));
+	assert.throws(() => f.install(['ANTHROPIC_API_KEY']), /Integration restore/);
+	assert.equal(fs.existsSync(path.join(f.directory, 'db', 'integration-restore.json')), false);
+	f.install(available.map(({ key }) => key));
+	await applyPendingIntegrationRestore(f.options);
+	assert.deepEqual(resolveIntegrationSettings({ cwd: f.cwd, env: f.env }), { ...RESTORED, ANTHROPIC_API_KEY: BASE.ANTHROPIC_API_KEY });
+	delete payload.fields.OPENAI_API_KEY;
+	assert.throws(() => readIntegrationBackup(JSON.stringify({ version: 1, ciphertext: encryptSecret(JSON.stringify(payload)) }), { backupId: f.backupId }), /Integration restore/);
 });
 
 test('encrypted snapshots tolerate mapped permissions but still require authentication and backup binding', (t) => {

@@ -9,8 +9,7 @@ const groups = [
 			{ href: '/admin/templates', label: 'Report templates', description: 'Create and maintain reusable report templates.', templates: true },
 			{ href: '/admin/body-parts', label: 'Body parts', description: 'Manage study body-part reference data.' },
 			{ href: '/admin/pacs', label: 'PACS viewer settings', description: 'Choose how studies open in the image viewer.' },
-			{ href: '/admin/transcription', label: 'Transcription settings', description: 'Select speech-to-text providers and models.' },
-			{ href: '/admin/reporting', label: 'Reporting settings', description: 'Configure report generation and audio-model policy.' }
+			{ href: '/admin/reporting', label: 'Reporting & transcription', description: 'Choose audio and text models, thinking effort and fallback policy for each task.' }
 		]
 	},
 	{

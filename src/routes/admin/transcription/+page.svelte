@@ -22,10 +22,11 @@
 
 <section class="w-full min-w-0 max-w-3xl space-y-4">
 	<h1 class="page-title">Transcription settings</h1>
-	<p id="model-help" class="text-sm text-base-content/70">Used only in Transcribe, then generate mode.</p>
+	<p class="text-sm">These controls are also available together with report generation, details extraction and templates in <a class="link" href={resolve('/admin/reporting')}>Reporting &amp; transcription settings</a>.</p>
+	<p id="model-help" class="text-sm text-base-content/70">Used in Transcribe, then generate mode and free-report details extraction.</p>
 	{#if data.recoveryWarning}<div class="alert alert-warning" role="alert">{data.recoveryWarning}</div>{/if}
-	{#if !data.configured.openai}
-		<div class="alert alert-warning" role="alert">OPENAI_API_KEY is missing. OpenAI report generation is unavailable.</div>
+	{#if provider === 'openai' && !data.configured.openai}
+		<div class="alert alert-warning" role="alert">OPENAI_API_KEY is missing. OpenAI transcription is unavailable.</div>
 	{/if}
 	{#if provider === 'elevenlabs' && !data.configured.elevenlabs}
 		<div class="alert alert-warning" role="alert">ELEVENLABS_API_KEY is missing. ElevenLabs transcription is unavailable.</div>

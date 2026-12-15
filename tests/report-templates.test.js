@@ -6,6 +6,7 @@ import Database from 'better-sqlite3';
 import { initializeSchema } from '../scripts/initialize-schema.mjs';
 import { canManageTemplates } from '../src/lib/template-permissions.js';
 import { generateTemplateDraft, listTemplates, NORMAL_TEMPLATE_PROMPT, saveTemplate, templatePair } from '../src/lib/server/report-templates.js';
+import { setReportGenerationSettings } from '../src/lib/server/report-generation-settings.js';
 
 async function loadModule(relativePath, key) {
 	const source = readFileSync(new URL(relativePath, import.meta.url), 'utf8').replace(/from (['"])([^'"]+)\1/g, (statement, quote, specifier) => {
@@ -163,6 +164,25 @@ test('incomplete and refused AI responses produce no usable or persisted draft',
 	assert.equal((await post(generation.POST, body)).status, 502);
 	output = { status: 'completed', output: [{ type: 'message', content: [{ type: 'refusal', refusal: 'Synthetic refusal.' }] }] };
 	assert.equal((await post(generation.POST, body)).status, 502);
+	assert.equal(listTemplates(db).length, 0);
+});
+
+test('template generation uses its independently selected model and effort instead of reporting settings', async (t) => {
+	const { db } = await fixture(t);
+	const selected = { provider: 'openai', model: 'gpt-6.3-astra', reasoningEffort: 'low' };
+	setReportGenerationSettings(db, { mode: 'direct_audio', textReasoningEffort: 'max', templateSettings: selected });
+	let calls = 0;
+	t.mock.method(globalThis, 'fetch', async (url, options) => {
+		assert.equal(url, 'https://api.openai.com/v1/responses');
+		const request = JSON.parse(options.body);
+		assert.equal(request.model, selected.model);
+		assert.deepEqual(request.reasoning, { effort: 'low' });
+		assert.equal(request.input, NORMAL_TEMPLATE_PROMPT.replace('[MODALITY]', 'CT (Computed tomography)').replace('[BODY PART]', 'Chest'));
+		calls++;
+		return Response.json({ status: 'completed', output: [{ type: 'message', content: [{ type: 'output_text', text: 'Normal structures.' }] }] });
+	});
+	assert.equal((await generateTemplateDraft(db, body)).text, 'Normal structures.');
+	assert.equal(calls, 1);
 	assert.equal(listTemplates(db).length, 0);
 });
 

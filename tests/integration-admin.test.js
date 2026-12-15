@@ -6,7 +6,7 @@ import { render } from 'svelte/server';
 import { createIntegrationAdmin } from '../src/lib/server/integration-admin.js';
 import { withIntegrationConfigurationLock } from '../src/lib/server/integration-coordination.js';
 
-const keys = ['OPENAI_API_KEY', 'ELEVENLABS_API_KEY', 'GEMINI_API_KEY', 'TELEGRAM_BOT_TOKEN', 'TELEGRAM_CHAT_ID', 'TELEGRAM_WEBHOOK_SECRET', 'TELEGRAM_WEBHOOK_BASE_URL'];
+const keys = ['OPENAI_API_KEY', 'ELEVENLABS_API_KEY', 'GEMINI_API_KEY', 'ANTHROPIC_API_KEY', 'TELEGRAM_BOT_TOKEN', 'TELEGRAM_CHAT_ID', 'TELEGRAM_WEBHOOK_SECRET', 'TELEGRAM_WEBHOOK_BASE_URL'];
 const admin = { user: { id: 1, role: 'admin' } };
 function fixture(overrides = {}) {
 	const env = { OPENAI_API_KEY: 'legacy-openai' };

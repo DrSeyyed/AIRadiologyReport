@@ -12,6 +12,7 @@
 		OPENAI_API_KEY: 'OpenAI API key',
 		ELEVENLABS_API_KEY: 'ElevenLabs API key',
 		GEMINI_API_KEY: 'Gemini API key',
+		ANTHROPIC_API_KEY: 'Claude API key',
 		TELEGRAM_BOT_TOKEN: 'Telegram bot token',
 		TELEGRAM_CHAT_ID: 'Telegram group chat ID',
 		TELEGRAM_WEBHOOK_SECRET: 'Telegram webhook secret',
@@ -22,7 +23,8 @@
 	const providers = [
 		{ key: 'OPENAI_API_KEY', label: 'OpenAI API key' },
 		{ key: 'ELEVENLABS_API_KEY', label: 'ElevenLabs API key' },
-		{ key: 'GEMINI_API_KEY', label: 'Gemini API key' }
+		{ key: 'GEMINI_API_KEY', label: 'Gemini API key' },
+		{ key: 'ANTHROPIC_API_KEY', label: 'Claude API key' }
 	];
 
 	function status(key) {

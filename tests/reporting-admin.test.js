@@ -3,10 +3,12 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { randomUUID } from 'node:crypto';
 import { compile } from 'svelte/compiler';
+import Database from 'better-sqlite3';
 import { adminNavigation } from '../src/lib/admin-navigation.js';
 import { DEFAULT_REPORT_GENERATION_SETTINGS, REPORT_GENERATION_MODES } from '../src/lib/report-generation-models.js';
 import { DEFAULT_GPT_AUDIO_SETTINGS, GPT_AUDIO_SUBSTITUTES, MAX_GPT_AUDIO_LIMIT_SECONDS } from '../src/lib/gpt-audio-settings.js';
 import { AUDIO_MODEL_PROVIDERS } from '../src/lib/audio-models.js';
+import { DEFAULT_TRANSCRIPTION_SETTINGS } from '../src/lib/transcription-models.js';
 
 const admin = { user: { id: 1, role: 'admin' } };
 const routeUrl = new URL('../src/routes/admin/reporting/+page.server.js', import.meta.url);
@@ -17,8 +19,9 @@ async function fixture(t, env = {}, initialValue) {
 	globalThis[key] = state;
 	t.after(() => delete globalThis[key]);
 	state.db = {
+		transaction: (callback) => callback,
 		prepare(sql) {
-			const field = sql.includes("'gpt_audio_settings'") ? 'audioValue' : 'value';
+			const field = sql.includes("'gpt_audio_settings'") ? 'audioValue' : sql.includes("'transcription_settings'") ? 'transcriptionValue' : 'value';
 			if (sql.startsWith('SELECT')) return { get: () => state[field] === undefined ? undefined : { value: state[field] } };
 			assert.match(sql, /INSERT INTO application_settings/);
 			return { run(value) { state[field] = value; state.writes++; } };
@@ -111,10 +114,12 @@ test('default stays unchanged and load exposes settings, recovery warnings and k
 		const data = page.load({ locals: admin });
 		assert.deepEqual(data, {
 			settings: DEFAULT_REPORT_GENERATION_SETTINGS,
+			transcriptionSettings: DEFAULT_TRANSCRIPTION_SETTINGS,
+			transcriptionRecoveryWarning: null,
 			recoveryWarning: null,
 			gptAudioSettings: DEFAULT_GPT_AUDIO_SETTINGS,
 			gptAudioRecoveryWarning: null,
-			configured: { openai: Boolean(env.OPENAI_API_KEY), elevenlabs: Boolean(env.ELEVENLABS_API_KEY), gemini: Boolean(env.GEMINI_API_KEY) }
+			configured: { openai: Boolean(env.OPENAI_API_KEY), elevenlabs: Boolean(env.ELEVENLABS_API_KEY), gemini: Boolean(env.GEMINI_API_KEY), anthropic: Boolean(env.ANTHROPIC_API_KEY) }
 		});
 		assert.equal(data.settings.mode, 'transcribe_then_generate');
 		assert.equal(state.writes, 0);
@@ -185,11 +190,14 @@ test('reporting UI stays concise, compiles accessibly and retains essential warn
 	assert.match(source, /<h1 class="page-title">/);
 	assert.match(source, /<h2 class="section-title">Report generation<\/h2>/);
 	assert.match(source, /name="reasoningEffort"/);
-	assert.match(source, /name="textReasoningEffort"/);
-	assert.match(source, /Independent of direct audio reasoning/);
+	assert.match(source, /prefix="reportText"/);
+	assert.match(source, /never for normal direct audio reporting/);
+	assert.match(source, /prefix="extraction"/);
+	assert.match(source, /prefix="template"/);
+	assert.match(source, /prefix="transcription"/);
 	assert.match(source, /<details class="text-sm">/);
 	assert.match(source, /<summary class="cursor-pointer font-medium">How over-limit processing works<\/summary>/);
-	for (const pattern of [/use:enhance/, /name="mode"/, /id="reporting-mode"/, /for="reporting-mode"/, /aria-describedby="mode-help"/, /aria-busy=\{saving\}/, /disabled=\{saving\}/, /result\.type === 'success'/, /role="status">Reporting settings saved\./, /role="alert"/, /Save settings/, /max-w-full/, /each REPORT_GENERATION_MODES/, /mode === 'direct_audio'/, /Requires FFmpeg/, /shared audio-model total recording limit/, /OPENAI_API_KEY is missing/, /GEMINI_API_KEY is missing/, /name="provider"/, /name="model"/, /future processing only/, /Existing reports are unchanged/, /Review generated reports before signing/]) {
+	for (const pattern of [/use:enhance/, /name="mode"/, /id="reporting-mode"/, /for="reporting-mode"/, /aria-describedby="mode-help"/, /aria-busy=\{saving\}/, /disabled=\{saving\}/, /result\.type === 'success'/, /role="status">Reporting settings saved\./, /role="alert"/, /Save settings/, /max-w-full/, /each REPORT_GENERATION_MODES/, /mode === 'direct_audio'/, /Requires FFmpeg/, /independently of the transcription threshold/, /OPENAI_API_KEY is missing/, /GEMINI_API_KEY is missing/, /name="provider"/, /name="model"/, /future processing only/, /Existing reports are unchanged/, /Review generated reports before signing/]) {
 		assert.match(source, pattern);
 	}
 	assert.doesNotMatch(source, /pipeline-help|direct-help|scope-help|fixed gpt-6\.1-sol|all ordered audio parts/);
@@ -254,7 +262,7 @@ test('GPT Audio recovery never writes defaults or repairs the wrong section', as
 		let data = page.load({ locals: admin });
 		assert.deepEqual(data.gptAudioSettings, DEFAULT_GPT_AUDIO_SETTINGS);
 		assert.match(data.gptAudioRecoveryWarning, /recovery only/);
-		assert.match(data.gptAudioRecoveryWarning, /Save GPT Audio settings to repair/);
+		assert.match(data.gptAudioRecoveryWarning, /Save audio threshold & fallback to repair/);
 		assertNoSecrets(data);
 		assert.equal(state.writes, 0);
 		assert.equal(state.audioValue, corrupt);
@@ -286,7 +294,7 @@ test('GPT Audio save failures are safe and real database load errors are not rec
 test('GPT Audio controls use a separate form, accessible seconds input and dedicated choices', () => {
 	const source = readFileSync(new URL('../src/routes/admin/reporting/+page.svelte', import.meta.url), 'utf8');
 	assert.equal((source.match(/<form /g) ?? []).length, 2);
-	for (const pattern of [/name="section" value="gpt_audio"/, /name="limitSeconds" type="number" min="1"/, /max=\{MAX_GPT_AUDIO_LIMIT_SECONDS\} step="1" required/, /name="substitute"/, /each GPT_AUDIO_SUBSTITUTES/, /Disabled \(stop processing above the limit\)/, /gptAudioRecoveryWarning/, /ELEVENLABS_API_KEY is missing/, /future processing/, /Primary transcription selection is unchanged/, /Save GPT Audio settings/]) assert.match(source, pattern);
+	for (const pattern of [/name="section" value="gpt_audio"/, /name="limitSeconds" type="number" min="1"/, /max=\{MAX_GPT_AUDIO_LIMIT_SECONDS\} step="1" required/, /name="substitute"/, /each GPT_AUDIO_SUBSTITUTES/, /Disabled \(stop processing above the limit\)/, /gptAudioRecoveryWarning/, /ELEVENLABS_API_KEY is missing/, /future processing/, /Primary transcription selection is unchanged/, /Save audio threshold & fallback/]) assert.match(source, pattern);
 	assert.doesNotMatch(source, /10 minutes|per audio part/);
 });
 
@@ -296,7 +304,7 @@ test('enhanced forms reset only their own draft after success and keep all draft
 	assert.equal(callbacks.length, 2);
 	for (const [index, callback] of callbacks.entries()) {
 		for (const type of ['success', 'failure']) {
-			const state = { selection: 'direct_audio', modelSelection: { provider: 'gemini', model: 'gemini-3.8-flash' }, textEffortSelection: 'high', audioSelection: 'elevenlabs:scribe_v2', limitSelection: '1800', saving: false, savingAudio: false };
+			const state = { selection: 'direct_audio', modelSelection: { provider: 'gemini', model: 'gemini-3.8-flash' }, textSelection: 'text', extractionSelection: 'extraction', templateSelection: 'template', transcriptionSelection: 'transcription', audioSelection: 'elevenlabs:scribe_v2', limitSelection: '1800', saving: false, savingAudio: false };
 			const enhance = new Function('state', `with (state) { return (${callback}); }`)(state);
 			const completion = enhance();
 			assert.equal(state[index === 0 ? 'saving' : 'savingAudio'], true);
@@ -310,7 +318,7 @@ test('enhanced forms reset only their own draft after success and keep all draft
 			assert.equal(state.savingAudio, false);
 			assert.equal(state.selection, index === 0 && type === 'success' ? null : 'direct_audio');
 			assert.deepEqual(state.modelSelection, index === 0 && type === 'success' ? null : { provider: 'gemini', model: 'gemini-3.8-flash' });
-			assert.equal(state.textEffortSelection, index === 0 && type === 'success' ? null : 'high');
+			for (const task of ['text', 'extraction', 'template', 'transcription']) assert.equal(state[`${task}Selection`], index === 0 && type === 'success' ? null : task);
 			assert.equal(state.audioSelection, index === 1 && type === 'success' ? null : 'elevenlabs:scribe_v2');
 			assert.equal(state.limitSelection, index === 1 && type === 'success' ? null : '1800');
 		}
@@ -347,4 +355,70 @@ test('direct and text report reasoning efforts persist independently and reject 
 	assert.equal(state.dbCalls, calls);
 	assert.deepEqual((await submit({ ...selected, reasoningEffort: 'default', textReasoningEffort: 'default' })).settings,
 		{ mode: 'direct_audio', provider: 'gemini', model: 'gemini-3.8-flash' });
+});
+
+test('unified form persists independent task models and transcription together and rejects invalid pairs without writes', async (t) => {
+	const { page, state } = await fixture(t, { ANTHROPIC_API_KEY: 'synthetic-claude-secret' });
+	const entries = { mode: 'direct_audio', provider: 'openai', model: 'gpt-6.3-astra', reasoningEffort: 'high',
+		transcriptionProvider: 'gemini', transcriptionModel: 'gemini-4-carbon', transcriptionReasoningEffort: 'low',
+		reportTextProvider: 'anthropic', reportTextModel: 'claude-opus-5-5', reportTextReasoningEffort: 'max',
+		extractionProvider: 'gemini', extractionModel: 'gemini-3.8-flash', extractionReasoningEffort: 'medium',
+		templateProvider: 'openai', templateModel: 'gpt-6.1-sol', templateReasoningEffort: 'high' };
+	const submit = (values, duplicate) => {
+		const form = new FormData();
+		for (const [key, value] of Object.entries(values)) form.set(key, value);
+		if (duplicate) form.append(duplicate, values[duplicate]);
+		return page.actions.default({ locals: admin, request: new Request('http://localhost/admin/reporting', { method: 'POST', body: form }) });
+	};
+	assert.equal((await submit(entries)).success, true);
+	const loaded = page.load({ locals: admin });
+	assert.equal(loaded.configured.anthropic, true);
+	assert.deepEqual(loaded.transcriptionSettings, { provider: 'gemini', model: 'gemini-4-carbon', reasoningEffort: 'low' });
+	assert.deepEqual(loaded.settings.textSettings, { provider: 'anthropic', model: 'claude-opus-5-5', reasoningEffort: 'max' });
+	assert.deepEqual(loaded.settings.extractionSettings, { provider: 'gemini', model: 'gemini-3.8-flash', reasoningEffort: 'medium' });
+	assert.deepEqual(loaded.settings.templateSettings, { provider: 'openai', model: 'gpt-6.1-sol', reasoningEffort: 'high' });
+	const reloaded = await fixture(t, {}, state.value);
+	reloaded.state.transcriptionValue = state.transcriptionValue;
+	assert.deepEqual(reloaded.page.load({ locals: admin }).settings, loaded.settings);
+	assert.deepEqual(reloaded.page.load({ locals: admin }).transcriptionSettings, loaded.transcriptionSettings);
+	const writes = state.writes;
+	for (const [values, duplicate] of [
+		[{ ...entries, reportTextModel: 'gemini-4-carbon' }],
+		[{ ...entries, extractionReasoningEffort: 'max' }],
+		[{ ...entries, templateModel: new Blob(['gpt-6.1-sol']) }],
+		[{ ...entries, transcriptionProvider: 'openai', transcriptionModel: 'gpt-6.3-astra' }],
+		[entries, 'reportTextModel'], [entries, 'extractionReasoningEffort'], [entries, 'transcriptionProvider']
+	]) assert.equal((await submit(values, duplicate)).status, 400);
+	assert.equal(state.writes, writes);
+	assert.deepEqual(page.load({ locals: admin }).settings, loaded.settings);
+});
+
+test('unified save rolls back reporting if transcription persistence fails', async (t) => {
+	const { page, state } = await fixture(t);
+	const db = new Database(':memory:');
+	t.after(() => db.close());
+	db.exec('CREATE TABLE application_settings (key TEXT PRIMARY KEY, value TEXT NOT NULL)');
+	state.db = db;
+	const form = new FormData();
+	for (const [key, value] of Object.entries({ mode: 'transcribe_then_generate',
+		transcriptionProvider: 'openai', transcriptionModel: 'gpt-transcribe',
+		reportTextProvider: 'openai', reportTextModel: 'gpt-6.1-sol' })) form.set(key, value);
+	const submit = () => page.actions.default({ locals: admin, request: { formData: async () => form } });
+	assert.equal((await submit()).success, true);
+	const previous = db.prepare('SELECT key, value FROM application_settings ORDER BY key').all();
+	db.exec("CREATE TRIGGER fail_transcription BEFORE INSERT ON application_settings WHEN NEW.key = 'transcription_settings' BEGIN SELECT RAISE(ABORT, 'synthetic write failure'); END");
+	form.set('reportTextModel', 'gpt-6.3-astra');
+	const result = await submit();
+	assert.equal(result.status, 500);
+	assert.doesNotMatch(result.data.error, /synthetic write failure/);
+	assert.deepEqual(db.prepare('SELECT key, value FROM application_settings ORDER BY key').all(), previous);
+});
+
+test('saved Astra transcription is recoverable explicitly without affecting direct audio settings', async (t) => {
+	const { page, state } = await fixture(t);
+	state.transcriptionValue = JSON.stringify({ provider: 'openai', model: 'gpt-6.3-astra' });
+	const loaded = page.load({ locals: admin });
+	assert.match(loaded.transcriptionRecoveryWarning, /direct-report-only/);
+	assert.deepEqual(loaded.transcriptionSettings, DEFAULT_TRANSCRIPTION_SETTINGS);
+	assert.equal(state.writes, 0);
 });

@@ -146,7 +146,7 @@ test('page compiles accessibly and uses enhanced forms, dependent model options 
 	assert.match(source, /model: next\.models\[0\]\.id/);
 	assert.match(source, /each models as entry/);
 	assert.match(source, /February 26, 2027/);
-	assert.match(source, /Used only in Transcribe, then generate mode/);
+	assert.match(source, /Used in Transcribe, then generate mode and free-report details extraction/);
 	assert.match(source, /aria-describedby="model-help"/);
 	assert.match(source, /OPENAI_API_KEY is missing/);
 	assert.match(source, /ELEVENLABS_API_KEY is missing/);
@@ -158,7 +158,8 @@ test('page compiles accessibly and uses enhanced forms, dependent model options 
 	assert.doesNotMatch(source, /10 minutes|per audio part/);
 	assert.doesNotMatch(source, /audio-model-help|Chat Completions|gpt-6\.1-sol|Compare transcription accuracy/);
 	const links = (user) => adminNavigation(user).flatMap((group) => group.links);
-	assert.ok(links({ role: 'admin' }).some((link) => link.href === '/admin/transcription'));
+	assert.ok(links({ role: 'admin' }).some((link) => link.href === '/admin/reporting'));
+	assert.ok(!links({ role: 'admin' }).some((link) => link.href === '/admin/transcription'));
 	for (const user of [null, { role: 'typist' }, { role: 'resident' }, { role: 'attending' }]) {
 		assert.ok(!links(user).some((link) => link.href === '/admin/transcription'));
 	}

@@ -721,10 +721,10 @@ test('pending reset UI disables settings, manual jobs and restore but retains ca
 		props: { data, form: { recoveryPoints: [{ id: '1800000000-example', kind: 'full' }] } }
 	});
 	data.status.preparedRestores = [];
-	const integrationKeys = ['OPENAI_API_KEY', 'ELEVENLABS_API_KEY', 'GEMINI_API_KEY', 'TELEGRAM_BOT_TOKEN', 'TELEGRAM_CHAT_ID', 'TELEGRAM_WEBHOOK_SECRET', 'TELEGRAM_WEBHOOK_BASE_URL'];
+	const integrationKeys = ['OPENAI_API_KEY', 'ELEVENLABS_API_KEY', 'GEMINI_API_KEY', 'ANTHROPIC_API_KEY', 'TELEGRAM_BOT_TOKEN', 'TELEGRAM_CHAT_ID', 'TELEGRAM_WEBHOOK_SECRET', 'TELEGRAM_WEBHOOK_BASE_URL'];
 	const { body: credentialsBody } = render(component.default, { props: { data, form: { recoveryPoints: [{ id: '1800000000-example', kind: 'full' }] } } });
 	const credentialInputs = credentialsBody.match(/<input\b[^>]*name="integrationField"[^>]*>/g) || [];
-	assert.equal(credentialInputs.length, 7);
+	assert.equal(credentialInputs.length, integrationKeys.length);
 	for (const input of credentialInputs) assert.doesNotMatch(input, /\bchecked\b|STORAGE_ENCRYPTION_KEY/);
 	for (const key of integrationKeys)
 		assert.ok(credentialInputs.some(input => input.includes(`value="${key}"`)));

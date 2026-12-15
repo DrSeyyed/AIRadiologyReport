@@ -7,7 +7,7 @@ import { withIntegrationConfigurationLock } from './integration-coordination.js'
 import { createWebhookRegistration } from './integration-webhook.js';
 import { pendingRestoreMetadata } from './integration-restore-admin.js';
 
-const PROVIDERS = ['OPENAI_API_KEY', 'ELEVENLABS_API_KEY', 'GEMINI_API_KEY'];
+const PROVIDERS = ['OPENAI_API_KEY', 'ELEVENLABS_API_KEY', 'GEMINI_API_KEY', 'ANTHROPIC_API_KEY'];
 const TELEGRAM = ['TELEGRAM_BOT_TOKEN', 'TELEGRAM_CHAT_ID', 'TELEGRAM_WEBHOOK_BASE_URL', 'TELEGRAM_WEBHOOK_SECRET'];
 const SAVE_ERROR = 'Unable to save integration settings. Check the values and the server STORAGE_ENCRYPTION_KEY; no secret values are displayed.';
 const WEBHOOK_ERROR = 'Telegram webhook setup failed. The saved settings are retained. Check the bot token and public HTTPS website, then retry registration.';

@@ -6,7 +6,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import Database from 'better-sqlite3';
 import { initializeSchema } from '../scripts/initialize-schema.mjs';
-import { AUDIO_MODEL_PROVIDERS, DEFAULT_DIRECT_AUDIO_SETTINGS, audioModelSampleRate } from '../src/lib/audio-models.js';
+import { AUDIO_MODEL_PROVIDERS, DEFAULT_DIRECT_AUDIO_SETTINGS, audioModelSampleRate, audioModel } from '../src/lib/audio-models.js';
 import { normalizeReportGenerationSettings } from '../src/lib/report-generation-models.js';
 import { normalizeTranscriptionSettings } from '../src/lib/transcription-models.js';
 import { GPT_AUDIO_SUBSTITUTES } from '../src/lib/gpt-audio-settings.js';
@@ -59,9 +59,10 @@ function fixture(t) {
 	const studyId = insertStudy(db, { patient_code: 'SYNTHETIC', patient_firstname: 'Synthetic', exam_date_jalali: '1405-08-05', exam_time: '09:00', corresponding_attending_id: 2 });
 	const recording = appendRecording(db, studyId, audio);
 	configureRecording(db, studyId, recording.id, { modality_id: 1, exam_type_ids: [1], corresponding_resident_id: 1 });
-	const env = Object.fromEntries(['OPENAI_API_KEY', 'GEMINI_API_KEY', 'ELEVENLABS_API_KEY'].map((key) => [key, process.env[key]]));
+	const env = Object.fromEntries(['OPENAI_API_KEY', 'GEMINI_API_KEY', 'ELEVENLABS_API_KEY', 'ANTHROPIC_API_KEY'].map((key) => [key, process.env[key]]));
 	process.env.OPENAI_API_KEY = 'synthetic-openai-key';
 	process.env.GEMINI_API_KEY = 'synthetic-gemini-key';
+	process.env.ANTHROPIC_API_KEY = 'synthetic-claude-key';
 	delete process.env.ELEVENLABS_API_KEY;
 	t.after(() => {
 		for (const [key, value] of Object.entries(env)) {
@@ -96,7 +97,7 @@ async function processingWithTransport(t, handler) {
 
 function select(f, mode, settings) {
 	setReportGenerationSettings(f.db, { mode, ...settings });
-	setTranscriptionSettings(f.db, settings);
+	if (mode !== 'direct_audio') setTranscriptionSettings(f.db, settings);
 }
 
 function assertPrevious(f, path) {
@@ -106,10 +107,11 @@ function assertPrevious(f, path) {
 	assert.equal(readFileSync(path, 'utf8'), 'Previous report.');
 }
 
-test('every new model supports both selections and cannot become a recursive duration substitute', (t) => {
+test('audio models support appropriate workflows and cannot become a recursive duration substitute', (t) => {
 	const f = fixture(t);
 	for (const settings of models) {
-		assert.deepEqual(normalizeTranscriptionSettings(settings), settings);
+		if (audioModel(settings).directOnly) assert.throws(() => normalizeTranscriptionSettings(settings));
+		else assert.deepEqual(normalizeTranscriptionSettings(settings), settings);
 		const reporting = { mode: 'direct_audio', ...settings };
 		assert.deepEqual(normalizeReportGenerationSettings(reporting), reporting);
 		setReportGenerationSettings(f.db, reporting);
@@ -122,7 +124,7 @@ test('every new model supports both selections and cannot become a recursive dur
 		assert.throws(() => normalizeReportGenerationSettings({ mode: 'direct_audio', ...settings }));
 });
 
-for (const mode of ['direct_audio', 'transcribe_then_generate']) for (const settings of models) {
+for (const mode of ['direct_audio', 'transcribe_then_generate']) for (const settings of models.filter((entry) => mode === 'direct_audio' || !audioModel(entry).directOnly)) {
 	test(`${mode} uses ${settings.model} with ordered audio, shared clinical prompts and a fixed settings snapshot`, async (t) => {
 		const f = fixture(t);
 		appendRecordingAudio(f.db, f.studyId, f.id, f.second, null, { id: 1, role: 'resident' });
@@ -175,7 +177,7 @@ for (const mode of ['direct_audio', 'transcribe_then_generate']) for (const sett
 }
 
 for (const mode of ['direct_audio', 'transcribe_then_generate']) for (const provider of ['gemini', 'openai']) {
-	const settings = models.find((entry) => entry.provider === provider);
+	const settings = models.find((entry) => entry.provider === provider && !audioModel(entry).directOnly);
 	test(`${provider} ${mode} preflights all audio before requests and only duration overflow activates substitution`, async (t) => {
 		const f = fixture(t);
 		writeFileSync(f.audio, wave(16000));
@@ -207,7 +209,7 @@ for (const mode of ['direct_audio', 'transcribe_then_generate']) for (const prov
 		setGptAudioSettings(f.db, { limitSeconds: 1, substitute: { provider: 'openai', model: 'gpt-transcribe' } });
 		if (provider === 'gemini' && mode === 'direct_audio') {
 			delete process.env.OPENAI_API_KEY;
-			await assert.rejects(run(f.db, f.studyId, f.id, undefined, f.directory), /OPENAI_API_KEY.*over-limit/);
+			await assert.rejects(run(f.db, f.studyId, f.id, undefined, f.directory), /OPENAI_API_KEY/);
 			assertPrevious(f, previous);
 			assert.equal(requests, 0);
 			process.env.OPENAI_API_KEY = 'synthetic-openai-key';
@@ -300,7 +302,7 @@ test('Gemini direct reporting reaches the real REST adapter without requiring an
 	assert.equal(calls, 1);
 });
 
-for (const mode of ['direct_audio', 'transcribe_then_generate']) {
+for (const mode of ['direct_audio']) {
 	test(`Astra ${mode} reaches the real Responses adapter and preserves the old report on unusable audio output`, async (t) => {
 		const f = fixture(t);
 		appendRecordingAudio(f.db, f.studyId, f.id, f.second, null, { id: 1, role: 'resident' });
@@ -315,6 +317,7 @@ for (const mode of ['direct_audio', 'transcribe_then_generate']) {
 				assert.ok(body.input.includes(dictations.join('\n')));
 				return reportResponse();
 			}
+
 			assert.equal(body.model, 'gpt-6.3-astra');
 			assert.equal(body.store, false);
 			assert.deepEqual(body.reasoning, { effort: 'high' });
@@ -343,7 +346,7 @@ for (const mode of ['direct_audio', 'transcribe_then_generate']) {
 		writeFileSync(f.second, wave(601 * 16000));
 		appendRecordingAudio(f.db, f.studyId, f.id, f.second, null, { id: 1, role: 'resident' });
 		select(f, mode, { provider: 'openai', model: 'gpt-6.3-astra' });
-		setGptAudioSettings(f.db, { limitSeconds: 1800, substitute: null });
+		setGptAudioSettings(f.db, { limitSeconds: 600, substitute: null });
 		const previous = saveRecordingReport(f.db, f.id, 'Previous report.', f.directory);
 		const mock = t.mock.method(globalThis, 'fetch', () => { throw new Error('Unexpected request'); });
 		await assert.rejects(processRecording(f.db, f.studyId, f.id, undefined, f.directory), /at most 20 minutes/);
@@ -364,3 +367,74 @@ for (const mode of ['direct_audio', 'transcribe_then_generate']) {
 		assert.equal(mock.mock.callCount(), 3);
 	});
 }
+
+test('Astra direct reporting accepts more than the 600-second threshold through its exact 1200-second maximum', async (t) => {
+	const f = fixture(t);
+	select(f, 'direct_audio', { provider: 'openai', model: 'gpt-6.3-astra' });
+	setGptAudioSettings(f.db, { limitSeconds: 600, substitute: { provider: 'openai', model: 'gpt-transcribe' } });
+	let expectedSeconds;
+	const run = await processingWithTransport(t, async (settings, audio) => {
+		assert.equal(settings.model, 'gpt-6.3-astra');
+		assert.equal(Buffer.from(audio, 'base64').readUInt32LE(40), expectedSeconds * 16000 * 2);
+		return report;
+	});
+	const mock = t.mock.method(globalThis, 'fetch', () => { throw new Error('No fallback is permitted below or at Astra maximum'); });
+	for (expectedSeconds of [601, 1200]) {
+		writeFileSync(f.audio, wave(expectedSeconds * 16000));
+		assert.equal((await run(f.db, f.studyId, f.id, undefined, f.directory)).text, report);
+	}
+	assert.equal(mock.mock.callCount(), 0);
+});
+
+for (const provider of ['gemini', 'anthropic']) test(`${provider} text reporting and fallback use their own model/effort snapshot without requiring OpenAI`, async (t) => {
+	const f = fixture(t);
+	const selected = { provider, model: provider === 'gemini' ? 'gemini-4-carbon' : 'claude-sonnet-5-5', reasoningEffort: 'high' };
+	setTranscriptionSettings(f.db, { provider: 'gemini', model: 'gemini-3.8-flash' });
+	delete process.env.OPENAI_API_KEY;
+	let transcriptions = 0;
+	const run = await processingWithTransport(t, async (_settings, _audio, _prompt, task) => {
+		assert.equal(task, 'transcription');
+		transcriptions++;
+		setReportGenerationSettings(f.db, { mode: 'transcribe_then_generate' });
+		return JSON.stringify({ transcript: 'Synthetic dictation' });
+	});
+	let reports = 0;
+	t.mock.method(globalThis, 'fetch', async (url, options) => {
+		if (url.endsWith('/speech-to-text')) {
+			assert.equal(options.body.get('model_id'), 'scribe_v2');
+			transcriptions++;
+			setReportGenerationSettings(f.db, { mode: 'transcribe_then_generate' });
+			return Response.json({ text: 'Synthetic dictation' });
+		}
+		const body = JSON.parse(options.body);
+		assert.equal(body.model, selected.model);
+		if (provider === 'gemini') {
+			assert.equal(body.generation_config.thinking_level, 'high');
+			assert.match(body.input, /Synthetic dictation/);
+		} else {
+			assert.equal(url, 'https://api.anthropic.com/v1/messages');
+			assert.equal(body.output_config.effort, 'high');
+			assert.match(body.messages[0].content, /Synthetic dictation/);
+		}
+		reports++;
+		return Response.json(provider === 'gemini'
+			? { status: 'completed', steps: [{ type: 'model_output', content: [{ type: 'text', text: report }] }] }
+			: { type: 'message', role: 'assistant', stop_reason: 'end_turn', content: [{ type: 'text', text: report }] });
+	});
+	setReportGenerationSettings(f.db, { mode: 'transcribe_then_generate', textSettings: selected });
+	assert.equal((await run(f.db, f.studyId, f.id, undefined, f.directory)).text, report);
+	process.env.ELEVENLABS_API_KEY = 'synthetic-eleven-key';
+	setGptAudioSettings(f.db, { limitSeconds: 1, substitute: { provider: 'elevenlabs', model: 'scribe_v2' } });
+	writeFileSync(f.audio, wave(16001));
+	setReportGenerationSettings(f.db, { mode: 'direct_audio', provider: 'gemini', model: 'gemini-4-carbon', textSettings: selected });
+	assert.equal((await run(f.db, f.studyId, f.id, undefined, f.directory)).text, report);
+	assert.equal(reports, 2);
+	assert.equal(transcriptions, 2);
+	setReportGenerationSettings(f.db, { mode: 'transcribe_then_generate', textSettings: selected });
+	setTranscriptionSettings(f.db, { provider: 'openai', model: 'gpt-transcribe' });
+	await assert.rejects(run(f.db, f.studyId, f.id, undefined, f.directory),
+		(error) => error.status === 501 && /OPENAI_API_KEY/.test(error.message));
+	assert.equal(reports, 2);
+	assert.equal(transcriptions, 2);
+	assert.equal(getRecording(f.db, f.studyId, f.id).processing, 0);
+});

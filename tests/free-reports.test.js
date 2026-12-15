@@ -18,6 +18,7 @@ import { getStudyStatistics } from '../src/lib/server/study-statistics.js';
 import { searchPathologyReports } from '../src/lib/server/pathology-search.js';
 import { saveStudyFavorite } from '../src/lib/server/study-favorites.js';
 import { processRecording, transcribeRecording } from '../src/lib/server/recording-processing.js';
+import { setReportGenerationSettings } from '../src/lib/server/report-generation-settings.js';
 
 const schema = readFileSync(new URL('../scripts/schema.sql', import.meta.url), 'utf8');
 const attending = { id: 3, role: 'attending' };
@@ -210,6 +211,28 @@ test('extraction rejects invalid provider output, provider failure and concurren
 	} }), { status: 409 });
 	assert.equal(db.prepare('SELECT count(*) n FROM exam_types').get().n, 1);
 	assert.equal(getFreeReport(db, study.id, attending).patient_fullname, study.patient_fullname);
+});
+
+test('details extraction uses its independent text model and effort captured before transcription', async (t) => {
+	const { db, attached } = fixture(t);
+	const study = await attached();
+	const selection = { provider: 'anthropic', model: 'claude-opus-5-5', reasoningEffort: 'max' };
+	setReportGenerationSettings(db, { mode: 'direct_audio', extractionSettings: selection });
+	let calls = 0;
+	await extractFreeReportDetails(db, study.id, attending, {
+		transcribe: async () => {
+			setReportGenerationSettings(db, { mode: 'transcribe_then_generate' });
+			return { text: 'Synthetic dictation' };
+		},
+		generate: async (prompt, effort, settings) => {
+			assert.match(prompt, /Synthetic dictation/);
+			assert.equal(effort, 'max');
+			assert.deepEqual(settings, selection);
+			calls++;
+			return JSON.stringify(proposal());
+		}
+	});
+	assert.equal(calls, 1);
 });
 
 test('extracted examination placeholders are cleaned in review and cannot be saved as new catalog entries', async (t) => {

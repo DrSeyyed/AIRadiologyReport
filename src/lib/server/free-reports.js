@@ -10,6 +10,8 @@ import { getReportGenerationSettings } from './report-generation-settings.js';
 import { listBodyParts, saveBodyPart } from './body-parts.js';
 import { normalizeStudySort } from '../study-sorting.js';
 import { studyStatusFilter } from './study-status-filter.js';
+import { taskTextSettings } from '../text-models.js';
+import { requireTextProvider } from './text-generation.js';
 
 export function assertFreeReportUser(user) {
 	if (!user) throw recordingError('Unauthorized', 401);
@@ -160,8 +162,8 @@ export async function extractFreeReportDetails(db, id, user, { transcribe = tran
 	const study = editableStudy(db, id, user);
 	const snapshot = freeReportSnapshot(study);
 	if (study.recordings.length > 20) throw recordingError('Extract details from a study with at most 20 recordings.');
-	if (generate === openaiGenerateReport && !process.env.OPENAI_API_KEY)
-		throw recordingError('Set OPENAI_API_KEY to extract study details.', 501);
+	const textSettings = taskTextSettings(getReportGenerationSettings(db), 'extraction');
+	if (generate === openaiGenerateReport) requireTextProvider(textSettings);
 	const transcripts = [];
 	for (const recording of study.recordings) {
 		if (freeReportSnapshot(editableStudy(db, id, user)) !== snapshot)
@@ -181,7 +183,7 @@ For each examination return exam_type_id (available numeric ID), exam_details (E
 Only if no matching body part/contrast exists, return exam_type_id:null, code (unique concise English code, max64), name (English descriptive name including the contrast choice for CT/MRI, but not routine non-contrast ultrasound, max200), exam_details (max200). Never use unspecified, unspecific, UNSPEC, NOS, unknown or not specified as placeholder suffixes in body-part codes/names or examination details. Leave undictated laterality and optional reporting details empty instead. Do not put findings into body-part names. Unknown examinations must be an empty array. No catalog entries are created until the attending reviews and confirms.
 Available modalities: ${JSON.stringify(db.prepare('SELECT id, code, name FROM modalities ORDER BY id').all())}
 Available body parts: ${JSON.stringify(listBodyParts(db))}
-Dictation (JSON string): ${JSON.stringify(transcript)}`, getReportGenerationSettings(db).textReasoningEffort);
+Dictation (JSON string): ${JSON.stringify(transcript)}`, textSettings.reasoningEffort, textSettings);
 	} catch {
 		throw recordingError('AI details extraction failed. Check the provider configuration and retry.', 502);
 	}

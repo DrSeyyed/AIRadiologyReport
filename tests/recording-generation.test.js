@@ -5,17 +5,20 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { generateRecordingReport, openaiGenerateReport } from '../src/lib/server/recording-generation.js';
 
-test('report generation defaults to UK English and complete sentences with recording-specific values', async (t) => {
-	const directory = mkdtempSync(join(tmpdir(), 'recording-prompt-'));
-	const audio = join(directory, 'synthetic.webm');
-	writeFileSync(audio, 'Synthetic test audio');
-	t.after(() => rmSync(directory, { recursive: true, force: true }));
+test.beforeEach((t) => {
 	const previous = process.env.OPENAI_API_KEY;
 	process.env.OPENAI_API_KEY = 'synthetic-test-key';
 	t.after(() => {
 		if (previous === undefined) delete process.env.OPENAI_API_KEY;
 		else process.env.OPENAI_API_KEY = previous;
 	});
+});
+
+test('report generation defaults to UK English and complete sentences with recording-specific values', async (t) => {
+	const directory = mkdtempSync(join(tmpdir(), 'recording-prompt-'));
+	const audio = join(directory, 'synthetic.webm');
+	writeFileSync(audio, 'Synthetic test audio');
+	t.after(() => rmSync(directory, { recursive: true, force: true }));
 	const transcription = 'Synthetic dictated finding.';
 	const template = 'Findings:\nSynthetic template content.';
 	const prompts = [];

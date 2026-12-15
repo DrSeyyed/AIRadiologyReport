@@ -2,7 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { generateGeminiAudioText } from '../src/lib/server/gemini-audio.js';
 
-const models = ['gemini-3.8-flash', 'gemini-2.5-pro', 'gemini-2.5-flash'];
+const models = ['gemini-4-carbon', 'gemini-3.8-flash', 'gemini-2.5-pro', 'gemini-2.5-flash'];
 const privateText = 'synthetic-private-clinical-text';
 const key = 'synthetic-server-secret';
 const transcript = 'سمت چپ low T1؛ 1.5 mm.\nNo restriction. ۲۲ اسفند ۱۴۰۵';
@@ -74,7 +74,8 @@ for (const model of models) {
 			assert.equal(options.redirect, 'error');
 			assert.deepEqual(options.headers, {
 				'Content-Type': 'application/json',
-				'x-goog-api-key': key
+				'x-goog-api-key': key,
+				'Api-Revision': '2026-05-20'
 			});
 			assert.ok(options.signal instanceof AbortSignal);
 			const payload = JSON.parse(options.body);

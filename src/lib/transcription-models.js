@@ -5,7 +5,7 @@ export const TRANSCRIPTION_PROVIDERS = [
 	{
 		id: 'openai', label: 'OpenAI', models: [
 			{ id: 'gpt-transcribe', label: 'GPT Transcribe (current default)' },
-			...AUDIO_MODEL_PROVIDERS.find((provider) => provider.id === 'openai').models,
+			...AUDIO_MODEL_PROVIDERS.find((provider) => provider.id === 'openai').models.filter((model) => !model.directOnly),
 			{ id: 'gpt-4o-transcribe', label: 'GPT-4o Transcribe (legacy)' },
 			{ id: 'gpt-4o-mini-transcribe', label: 'GPT-4o Mini Transcribe (legacy)' },
 			{ id: 'whisper-1', label: 'Whisper-1 (legacy)' }

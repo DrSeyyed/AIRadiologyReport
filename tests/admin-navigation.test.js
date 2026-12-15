@@ -32,7 +32,7 @@ async function component(path, route = '/admin') {
 	return (await import(moduleUrl(output))).default;
 }
 
-test('admin navigation includes every admin page once in meaningful groups', () => {
+test('admin navigation includes primary admin pages once and unifies legacy transcription controls', () => {
 	const groups = adminNavigation({ role: 'admin' });
 	assert.deepEqual(groups.map((group) => group.label), ['Clinical workflow', 'Telegram', 'System']);
 	const links = linksFor({ role: 'admin' });
@@ -42,7 +42,7 @@ test('admin navigation includes every admin page once in meaningful groups', () 
 		assert.ok(existsSync(new URL(`../src/routes${link.href}/+page.svelte`, import.meta.url)), link.href);
 	}
 	const pages = readdirSync(new URL('../src/routes/admin/', import.meta.url), { withFileTypes: true })
-		.filter((entry) => entry.isDirectory() && existsSync(new URL(`../src/routes/admin/${entry.name}/+page.svelte`, import.meta.url)))
+		.filter((entry) => entry.name !== 'transcription' && entry.isDirectory() && existsSync(new URL(`../src/routes/admin/${entry.name}/+page.svelte`, import.meta.url)))
 		.map((entry) => `/admin/${entry.name}`).sort();
 	assert.deepEqual(links.map((link) => link.href).sort(), pages);
 });

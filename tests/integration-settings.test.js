@@ -22,6 +22,7 @@ const valid = {
 	OPENAI_API_KEY: 'synthetic-openai-secret',
 	ELEVENLABS_API_KEY: 'synthetic-elevenlabs-secret',
 	GEMINI_API_KEY: 'synthetic-gemini-secret',
+	ANTHROPIC_API_KEY: 'synthetic-claude-secret',
 	TELEGRAM_BOT_TOKEN: '123456789:abcdefghijklmnopqrstuvwxyz_ABCDEF12',
 	TELEGRAM_CHAT_ID: '-100123456789',
 	TELEGRAM_WEBHOOK_SECRET: 'synthetic_webhook-secret',
